@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use anyhow::bail;
-use keyhole_engine::rule_sets::{DAEC_SWO_2026, FAI_ANNEX_A_2025A, RuleSetEdition};
+use keyhole_rule_sets::{DAEC_SWO_2026, FAI_ANNEX_A_2025A, RuleSetEdition};
 use regex::Regex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

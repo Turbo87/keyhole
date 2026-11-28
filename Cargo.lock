@@ -336,9 +336,7 @@ dependencies = [
  "igc",
  "insta",
  "jiff",
- "keyhole-handicaps",
  "proptest",
- "sha2",
  "thiserror",
 ]
 
@@ -361,12 +359,24 @@ dependencies = [
  "insta",
  "jiff",
  "keyhole-engine",
+ "keyhole-rule-sets",
  "rayon",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "keyhole-rule-sets"
+version = "0.0.0"
+dependencies = [
+ "insta",
+ "jiff",
+ "keyhole-engine",
+ "keyhole-handicaps",
+ "sha2",
 ]
 
 [[package]]

@@ -4,10 +4,11 @@ use jiff::civil::{Time, time};
 use jiff::tz::TimeZone;
 use keyhole_engine::day_scoring::ScoringParameters;
 use keyhole_engine::geodesy::EarthModel;
-use keyhole_engine::rule_sets::{
-    Altitude, AnalysisParameters, DAEC_SWO_2026, FAI_ANNEX_A_2025A, RuleOverrides, RuleSetEdition,
-};
 use keyhole_handicaps::HandicapList;
+use keyhole_rule_sets::{
+    Altitude, AnalysisParameters, DAEC_SWO_2026, FAI_ANNEX_A_2025A, RuleOverrides, RuleSetEdition,
+    canonical_rules, rules_hash,
+};
 
 fn berlin() -> TimeZone {
     TimeZone::get("Europe/Berlin").unwrap()
@@ -179,7 +180,7 @@ fn every_class_template_handicap_list_exists() {
 }
 
 #[test]
-fn canonical_rules_list_the_edition_and_every_parameter() {
+fn canonical_rules_list_every_parameter() {
     let overrides = RuleOverrides {
         earth_model: Some(EarthModel::FaiSphere),
         dm: Some(50.),
@@ -198,8 +199,7 @@ fn canonical_rules_list_the_edition_and_every_parameter() {
     };
     let rules = DAEC_SWO_2026.resolve(berlin(), &[overrides]);
 
-    assert_snapshot!(DAEC_SWO_2026.canonical_rules(&rules), @"
-    edition=DAeC SWO 2026
+    assert_snapshot!(canonical_rules(&rules), @"
     earth_model=fai_sphere
     time_zone=Europe/Berlin
     start_opening_time=10:00:00
@@ -213,27 +213,26 @@ fn canonical_rules_list_the_edition_and_every_parameter() {
     tow_altitude=600
     maximum_altitude=2999.9 m
     scoring_end_time=18:00:00
+    maximum_recording_interval=PT1S
     dm=50
     d1=212.5
+    countback_places=0
     ");
 }
 
 #[test]
 fn the_rules_hash_of_both_editions_defaults_does_not_change() {
-    let hash = |edition: &RuleSetEdition| {
-        let rules = edition.resolve(berlin(), &[]);
-        edition.rules_hash(&rules).to_string()
-    };
+    let hash = |edition: &RuleSetEdition| rules_hash(&edition.resolve(berlin(), &[])).to_string();
 
-    assert_snapshot!(hash(&DAEC_SWO_2026), @"2696a16cdb7b9c2695d309958cb93d08c46cbd1dad69eb7065aee2980c4e55a3");
-    assert_snapshot!(hash(&FAI_ANNEX_A_2025A), @"caa0bfa72d86aa15808de296b3519a906b8efe5fffc0e89beddd4f61e49b6e78");
+    assert_snapshot!(hash(&DAEC_SWO_2026), @"c0c65cb65ef2d39da925db157f8e63f4474f5fe6dfd8cb822b701f332f8f9f17");
+    assert_snapshot!(hash(&FAI_ANNEX_A_2025A), @"aa220916625be0b94cab7fe7af66d2e82a80392d81a0f715b33a41833df9ec9a");
 }
 
 #[test]
 fn changing_an_analysis_or_scoring_parameter_changes_the_rules_hash() {
     let hash = |overrides| {
         let rules = FAI_ANNEX_A_2025A.resolve(berlin(), &[overrides]);
-        FAI_ANNEX_A_2025A.rules_hash(&rules)
+        rules_hash(&rules)
     };
     let defaults = hash(RuleOverrides::default());
 
@@ -252,7 +251,7 @@ fn changing_an_analysis_or_scoring_parameter_changes_the_rules_hash() {
 
 #[test]
 fn changing_the_time_zone_changes_the_rules_hash() {
-    let hash = |time_zone| FAI_ANNEX_A_2025A.rules_hash(&FAI_ANNEX_A_2025A.resolve(time_zone, &[]));
+    let hash = |time_zone| rules_hash(&FAI_ANNEX_A_2025A.resolve(time_zone, &[]));
 
     assert_ne!(hash(TimeZone::UTC), hash(berlin()));
 }
@@ -267,7 +266,7 @@ fn a_time_zone_without_an_iana_name_is_rejected() {
 
 #[test]
 fn layerings_with_the_same_effective_parameters_have_the_same_rules_hash() {
-    let hash = |layers: &[_]| DAEC_SWO_2026.rules_hash(&DAEC_SWO_2026.resolve(berlin(), layers));
+    let hash = |layers: &[_]| rules_hash(&DAEC_SWO_2026.resolve(berlin(), layers));
     let lower_dm = RuleOverrides {
         dm: Some(50.),
         ..Default::default()
@@ -284,11 +283,34 @@ fn layerings_with_the_same_effective_parameters_have_the_same_rules_hash() {
 }
 
 #[test]
-fn the_same_parameters_under_another_edition_have_another_rules_hash() {
-    let rules = DAEC_SWO_2026.resolve(berlin(), &[]);
+fn changing_a_parameter_without_a_rule_override_changes_the_rules_hash() {
+    let defaults = DAEC_SWO_2026.resolve(berlin(), &[]);
 
+    let mut longer_recording_interval = defaults.clone();
+    longer_recording_interval
+        .analysis
+        .maximum_recording_interval = SignedDuration::from_secs(2);
     assert_ne!(
-        DAEC_SWO_2026.rules_hash(&rules),
-        FAI_ANNEX_A_2025A.rules_hash(&rules),
+        rules_hash(&longer_recording_interval),
+        rules_hash(&defaults)
     );
+
+    let mut countback = defaults.clone();
+    countback.countback_places = 3;
+    assert_ne!(rules_hash(&countback), rules_hash(&defaults));
+}
+
+#[test]
+fn equal_effective_parameters_have_equal_rules_hashes_whatever_the_edition() {
+    let daec_start_and_delivery = RuleOverrides {
+        pev_start_window: Some(minutes(7)),
+        delivery_period: Some(minutes(45)),
+        ..Default::default()
+    };
+    let daec = DAEC_SWO_2026.resolve(berlin(), &[]);
+    let mut fai = FAI_ANNEX_A_2025A.resolve(berlin(), &[daec_start_and_delivery]);
+    fai.countback_places = daec.countback_places;
+
+    assert_eq!(fai, daec);
+    assert_eq!(rules_hash(&fai), rules_hash(&daec));
 }

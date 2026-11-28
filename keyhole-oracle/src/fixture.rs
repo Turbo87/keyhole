@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::Context;
-use keyhole_engine::{geodesy, rule_sets};
+use keyhole_engine::geodesy;
 use serde::{Deserialize, Serialize};
 
 use crate::comparison::Field;
@@ -98,7 +98,7 @@ pub enum EarthModel {
     FaiSphere,
 }
 
-impl From<&RuleOverrides> for rule_sets::RuleOverrides {
+impl From<&RuleOverrides> for keyhole_rule_sets::RuleOverrides {
     fn from(overrides: &RuleOverrides) -> Self {
         Self {
             earth_model: overrides.earth_model.map(Into::into),

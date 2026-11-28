@@ -7,11 +7,11 @@ pub mod flight_analysis;
 pub mod geodesy;
 pub mod overall_results;
 mod ranking;
-pub mod rule_sets;
 pub mod task;
 
 /// The version of the engine's algorithms, published with every result.
 ///
-/// It is independent of the crate's semantic version and changes whenever the
-/// engine scores the same inputs differently.
+/// It versions only the algorithms, independent of the crate's semantic
+/// version and of the configuration that callers pass, and changes whenever the
+/// engine scores the same inputs and configuration differently.
 pub const ENGINE_VERSION: u32 = 1;

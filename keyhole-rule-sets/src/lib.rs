@@ -10,13 +10,13 @@ use jiff::fmt::temporal::{DateTimePrinter, SpanPrinter};
 use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 
-use crate::day_scoring::ScoringParameters;
-use crate::geodesy::EarthModel;
-use crate::task::ObservationZone;
+use keyhole_engine::day_scoring::ScoringParameters;
+use keyhole_engine::geodesy::EarthModel;
+use keyhole_engine::task::ObservationZone;
 
 /// One dated version of a rule set, shipped as immutable data.
 ///
-/// Only the engine constructs editions, so every edition is a built-in one.
+/// Only this crate constructs editions, so every edition is a built-in one.
 #[derive(Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RuleSetEdition {
@@ -28,15 +28,9 @@ pub struct RuleSetEdition {
     pub pev: PevRules,
     pub default_zones: DefaultZones,
     pub task_design_limits: TaskDesignLimits,
-    /// The number of leading overall places in which ties are broken by
-    /// counting daily first places, then second places and so on, with 0 for
-    /// no countback.
-    pub countback_places: u8,
     /// The time after a publication within which it can be challenged, which
     /// the suggested complaint deadline is based on.
     pub complaint_period: SignedDuration,
-    /// The longest recording interval that the edition allows.
-    pub maximum_recording_interval: SignedDuration,
     /// The effective parameters without any rule overrides. `Dm` and `D1`
     /// default to the lowest class's values, since the edition has no
     /// default of its own for them, and the time zone is UTC until
@@ -74,9 +68,7 @@ pub static DAEC_SWO_2026: RuleSetEdition = RuleSetEdition {
         minimum_turnpoints: 2,
         minimum_assigned_area_separation: 1.,
     },
-    countback_places: 0,
     complaint_period: SignedDuration::from_hours(14),
-    maximum_recording_interval: SignedDuration::from_secs(1),
     defaults: Rules {
         analysis: AnalysisParameters {
             earth_model: EarthModel::Wgs84,
@@ -92,8 +84,10 @@ pub static DAEC_SWO_2026: RuleSetEdition = RuleSetEdition {
             tow_altitude: None,
             maximum_altitude: None,
             scoring_end_time: None,
+            maximum_recording_interval: SignedDuration::from_secs(1),
         },
         scoring: ScoringParameters { dm: 100., d1: 250. },
+        countback_places: 0,
     },
 };
 
@@ -128,9 +122,7 @@ pub static FAI_ANNEX_A_2025A: RuleSetEdition = RuleSetEdition {
         minimum_turnpoints: 2,
         minimum_assigned_area_separation: 1.,
     },
-    countback_places: 3,
     complaint_period: SignedDuration::from_hours(14),
-    maximum_recording_interval: SignedDuration::from_secs(1),
     defaults: Rules {
         analysis: AnalysisParameters {
             earth_model: EarthModel::Wgs84,
@@ -146,8 +138,10 @@ pub static FAI_ANNEX_A_2025A: RuleSetEdition = RuleSetEdition {
             tow_altitude: None,
             maximum_altitude: None,
             scoring_end_time: None,
+            maximum_recording_interval: SignedDuration::from_secs(1),
         },
         scoring: ScoringParameters { dm: 100., d1: 250. },
+        countback_places: 3,
     },
 };
 
@@ -246,6 +240,10 @@ pub struct RuleOverrides {
 pub struct Rules {
     pub analysis: AnalysisParameters,
     pub scoring: ScoringParameters,
+    /// The number of leading overall places in which ties are broken by
+    /// counting daily first places, then second places and so on, with 0 for
+    /// no countback.
+    pub countback_places: u8,
 }
 
 /// The observation zone that task entry prefills for each task point role,
@@ -292,6 +290,8 @@ pub struct AnalysisParameters {
     pub tow_altitude: Option<f64>,
     pub maximum_altitude: Option<Altitude>,
     pub scoring_end_time: Option<Time>,
+    /// The longest recording interval that a logger may record fixes at.
+    pub maximum_recording_interval: SignedDuration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -309,12 +309,6 @@ impl RuleSetEdition {
             .find(|edition| edition.id == id)
     }
 
-    /// Whether a logger's recording interval, as `recording_interval()`
-    /// measures it, stays within the edition's limit.
-    pub fn allows_recording_interval(&self, interval: SignedDuration) -> bool {
-        interval <= self.maximum_recording_interval
-    }
-
     /// Resolves a class day's effective parameters in the competition time
     /// zone by applying the override layers in order to the edition's
     /// defaults, so that a later layer wins over an earlier one.
@@ -330,7 +324,9 @@ impl RuleSetEdition {
             "the competition time zone must be an IANA time zone"
         );
         let mut rules = self.defaults.clone();
-        let Rules { analysis, scoring } = &mut rules;
+        let Rules {
+            analysis, scoring, ..
+        } = &mut rules;
         analysis.time_zone = time_zone;
         for overrides in layers {
             let &RuleOverrides {
@@ -369,77 +365,86 @@ impl RuleSetEdition {
 
         rules
     }
+}
 
-    /// Lists the edition ID and every effective parameter as one `key=value`
-    /// line each, in a fixed order, which is what the rules hash is taken over,
-    /// so that any change to this text changes every rules hash.
-    pub fn canonical_rules(&self, rules: &Rules) -> String {
-        let Rules { analysis, scoring } = rules;
-        let AnalysisParameters {
-            earth_model,
-            time_zone,
-            start_opening_time,
-            start_closing_time,
-            maximum_start_altitude,
-            maximum_start_ground_speed,
-            pev_start,
-            pev_wait_time,
-            pev_start_window,
-            delivery_period,
-            tow_altitude,
-            maximum_altitude,
-            scoring_end_time,
-        } = analysis;
-        let ScoringParameters { dm, d1 } = scoring;
+/// Lists every effective parameter as one `key=value` line each, in a fixed
+/// order, which is what the rules hash is taken over, so that any change to
+/// this text changes every rules hash.
+pub fn canonical_rules(rules: &Rules) -> String {
+    let Rules {
+        analysis,
+        scoring,
+        countback_places,
+    } = rules;
+    let AnalysisParameters {
+        earth_model,
+        time_zone,
+        start_opening_time,
+        start_closing_time,
+        maximum_start_altitude,
+        maximum_start_ground_speed,
+        pev_start,
+        pev_wait_time,
+        pev_start_window,
+        delivery_period,
+        tow_altitude,
+        maximum_altitude,
+        scoring_end_time,
+        maximum_recording_interval,
+    } = analysis;
+    let ScoringParameters { dm, d1 } = scoring;
 
-        let earth_model = match earth_model {
-            EarthModel::Wgs84 => "wgs84",
-            EarthModel::FaiSphere => "fai_sphere",
-        };
-        const TIMES: DateTimePrinter = DateTimePrinter::new();
-        const DURATIONS: SpanPrinter = SpanPrinter::new();
-        let time_zone = time_zone.iana_name();
-        let time_zone = time_zone.expect("resolve() only accepts IANA time zones");
-        let time = |time: &Option<Time>| or_none(time.map(|time| TIMES.time_to_string(&time)));
-        let duration = |duration: &SignedDuration| DURATIONS.duration_to_string(duration);
-        let maximum_altitude = maximum_altitude.map(|altitude| match altitude {
-            Altitude::Msl(altitude) => format!("{altitude} m"),
-            Altitude::FlightLevel(level) => format!("FL{level}"),
-        });
+    let earth_model = match earth_model {
+        EarthModel::Wgs84 => "wgs84",
+        EarthModel::FaiSphere => "fai_sphere",
+    };
+    const TIMES: DateTimePrinter = DateTimePrinter::new();
+    const DURATIONS: SpanPrinter = SpanPrinter::new();
+    let time_zone = time_zone.iana_name();
+    let time_zone = time_zone.expect("resolve() only accepts IANA time zones");
+    let time = |time: &Option<Time>| or_none(time.map(|time| TIMES.time_to_string(&time)));
+    let duration = |duration: &SignedDuration| DURATIONS.duration_to_string(duration);
+    let maximum_altitude = maximum_altitude.map(|altitude| match altitude {
+        Altitude::Msl(altitude) => format!("{altitude} m"),
+        Altitude::FlightLevel(level) => format!("FL{level}"),
+    });
 
-        [
-            ("edition", self.id.to_string()),
-            ("earth_model", earth_model.to_string()),
-            ("time_zone", time_zone.to_string()),
-            ("start_opening_time", time(start_opening_time)),
-            ("start_closing_time", time(start_closing_time)),
-            ("maximum_start_altitude", or_none(*maximum_start_altitude)),
-            (
-                "maximum_start_ground_speed",
-                or_none(*maximum_start_ground_speed),
-            ),
-            ("pev_start", pev_start.to_string()),
-            ("pev_wait_time", duration(pev_wait_time)),
-            ("pev_start_window", duration(pev_start_window)),
-            (
-                "delivery_period",
-                or_none(delivery_period.as_ref().map(duration)),
-            ),
-            ("tow_altitude", or_none(*tow_altitude)),
-            ("maximum_altitude", or_none(maximum_altitude)),
-            ("scoring_end_time", time(scoring_end_time)),
-            ("dm", dm.to_string()),
-            ("d1", d1.to_string()),
-        ]
-        .map(|(key, value)| format!("{key}={value}\n"))
-        .concat()
-    }
+    [
+        ("earth_model", earth_model.to_string()),
+        ("time_zone", time_zone.to_string()),
+        ("start_opening_time", time(start_opening_time)),
+        ("start_closing_time", time(start_closing_time)),
+        ("maximum_start_altitude", or_none(*maximum_start_altitude)),
+        (
+            "maximum_start_ground_speed",
+            or_none(*maximum_start_ground_speed),
+        ),
+        ("pev_start", pev_start.to_string()),
+        ("pev_wait_time", duration(pev_wait_time)),
+        ("pev_start_window", duration(pev_start_window)),
+        (
+            "delivery_period",
+            or_none(delivery_period.as_ref().map(duration)),
+        ),
+        ("tow_altitude", or_none(*tow_altitude)),
+        ("maximum_altitude", or_none(maximum_altitude)),
+        ("scoring_end_time", time(scoring_end_time)),
+        (
+            "maximum_recording_interval",
+            duration(maximum_recording_interval),
+        ),
+        ("dm", dm.to_string()),
+        ("d1", d1.to_string()),
+        ("countback_places", countback_places.to_string()),
+    ]
+    .map(|(key, value)| format!("{key}={value}\n"))
+    .concat()
+}
 
-    /// Hashes the edition ID and a class day's effective parameters, so that
-    /// two publishes with equal hashes were scored under the same rules.
-    pub fn rules_hash(&self, rules: &Rules) -> RulesHash {
-        RulesHash(Sha256::digest(self.canonical_rules(rules)).into())
-    }
+/// Hashes a class day's effective parameters, so that two publishes with
+/// equal hashes were scored under the same rules, whatever their editions.
+pub fn rules_hash(rules: &Rules) -> RulesHash {
+    RulesHash(Sha256::digest(canonical_rules(rules)).into())
 }
 
 fn or_none(value: Option<impl Display>) -> String {

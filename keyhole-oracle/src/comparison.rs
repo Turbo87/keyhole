@@ -8,8 +8,8 @@ use anyhow::{Context, bail};
 use jiff::tz::TimeZone;
 use keyhole_engine::day_scoring::{ClassDay, DayResult, DayValidity, Rank, Row, score_class_day};
 use keyhole_engine::geodesy::{EarthModel, normalize_bearing};
-use keyhole_engine::rule_sets::RuleSetEdition;
 use keyhole_engine::task::{ObservationZone, Task, TwoArcZone};
+use keyhole_rule_sets::RuleSetEdition;
 use serde::{Deserialize, Serialize};
 
 use crate::decisions::{Cause, RemarkDecision, RowDecisions, Source};
