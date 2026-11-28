@@ -4,7 +4,7 @@ Judgement calls that review checks. CI already enforces formatting, lints and th
 
 ## Engine inputs
 
-An engine stage takes the narrow inputs it reads, such as an options struct, rather than a whole `RuleSetEdition`. The caller maps edition data onto those inputs, so each stage depends only on the values it checks.
+An engine stage takes the narrow inputs it reads, such as an options struct, rather than a whole rule set edition or its resolved rules. The engine names no rule set, and a behaviour that differs between rule sets is a variant named by what it does. The caller maps edition data onto those inputs, so each stage depends only on the values it checks.
 
 ## Required data
 
