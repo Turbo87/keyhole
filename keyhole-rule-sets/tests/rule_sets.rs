@@ -4,10 +4,10 @@ use jiff::civil::{Time, time};
 use jiff::tz::TimeZone;
 use keyhole_engine::day_scoring::ScoringParameters;
 use keyhole_engine::geodesy::EarthModel;
-use keyhole_engine::rule_sets::{
+use keyhole_handicaps::HandicapList;
+use keyhole_rule_sets::{
     Altitude, AnalysisParameters, DAEC_SWO_2026, FAI_ANNEX_A_2025A, RuleOverrides, RuleSetEdition,
 };
-use keyhole_handicaps::HandicapList;
 
 fn berlin() -> TimeZone {
     TimeZone::get("Europe/Berlin").unwrap()

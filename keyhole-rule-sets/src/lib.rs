@@ -10,13 +10,13 @@ use jiff::fmt::temporal::{DateTimePrinter, SpanPrinter};
 use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 
-use crate::day_scoring::ScoringParameters;
-use crate::geodesy::EarthModel;
-use crate::task::ObservationZone;
+use keyhole_engine::day_scoring::ScoringParameters;
+use keyhole_engine::geodesy::EarthModel;
+use keyhole_engine::task::ObservationZone;
 
 /// One dated version of a rule set, shipped as immutable data.
 ///
-/// Only the engine constructs editions, so every edition is a built-in one.
+/// Only this crate constructs editions, so every edition is a built-in one.
 #[derive(Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RuleSetEdition {

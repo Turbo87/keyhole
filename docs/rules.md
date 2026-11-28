@@ -1,6 +1,6 @@
 # Rule Texts
 
-The built-in rule set editions in `keyhole-engine/src/rule_sets.rs` implement these documents.
+The built-in rule set editions in `keyhole-rule-sets/src/lib.rs` implement these documents.
 
 | Edition ID | Document |
 | --- | --- |
