@@ -17,9 +17,14 @@ use crate::geodesy::LngLat;
 mod flat_estimate;
 mod flight_detection;
 mod line_crossings;
+mod racing_task;
 mod zone_visits;
 
 pub use line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
+pub use racing_task::{
+    FinishEvent, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents, TaskOptions,
+    TurnpointTolerance, TurnpointToleranceReference, task_events,
+};
 pub use zone_visits::{
     PlacedZone, ToleranceVisit, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
 };

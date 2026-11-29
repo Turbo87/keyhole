@@ -61,7 +61,7 @@ pub struct ZoneVisit<'a> {
 
 /// The point where the line between two consecutive valid fixes meets the
 /// zone's boundary.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct ZoneCrossing<'a> {
     /// The unrounded instant, interpolated linearly in time along the line
     /// between the fixes.
