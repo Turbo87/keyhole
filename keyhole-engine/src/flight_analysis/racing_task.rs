@@ -1,11 +1,14 @@
 //! The racing task stage of flight analysis, from the start line to the
 //! finish, built on line crossings and zone visits.
 
-use jiff::Timestamp;
+use std::iter;
+
+use jiff::{Timestamp, Unit};
 
 use super::Record;
 use super::line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
 use super::zone_visits::{PlacedZone, ZoneCrossing, ZoneEvent, zone_visits};
+use crate::day_scoring::Achievement;
 use crate::geodesy::{EarthModel, normalize_bearing};
 use crate::task::{ObservationZone, Task, TaskKind, TaskPoint};
 
@@ -22,6 +25,8 @@ pub struct TaskOptions {
 pub struct StartLineTolerance {
     /// In km.
     pub distance: f64,
+    /// The penalty points of a start within the tolerance.
+    pub penalty: u32,
     pub rule: StartLineToleranceRule,
 }
 
@@ -96,6 +101,62 @@ pub enum FinishEvent<'a> {
     Entry(ZoneCrossing<'a>),
 }
 
+impl FinishEvent<'_> {
+    /// The unrounded instant of the finish.
+    pub fn time(&self) -> Timestamp {
+        match self {
+            Self::Crossing(crossing) => crossing.time,
+            Self::Entry(entry) => entry.time,
+        }
+    }
+}
+
+/// One way of flying a racing task, from one start event.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskSolution {
+    pub start: StartCredit,
+    /// The credited turnpoints in task order, up to the first one that is not
+    /// credited.
+    pub turnpoints: Vec<TurnpointCredit>,
+    /// The unrounded instant of the finish, or `None` without a finish.
+    pub finish: Option<Timestamp>,
+    pub achievement: Achievement,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartCredit {
+    /// The unrounded instant of the start.
+    pub time: Timestamp,
+    /// How far the start lies outside the start line, or `None` for a
+    /// crossing within its half width.
+    pub breach: Option<ToleranceBreach>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnpointCredit {
+    /// The unrounded instant at which the turnpoint is credited.
+    pub time: Timestamp,
+    pub reach: TurnpointReach,
+}
+
+/// How the track reaches a credited turnpoint.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnpointReach {
+    /// A valid fix lies in the zone.
+    Fix,
+    /// Only the track segment between two valid fixes outside the zone
+    /// reaches it.
+    SegmentOnly,
+}
+
+/// A start credited within the start line tolerance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToleranceBreach {
+    /// How far the start lies from the start line, in km.
+    pub distance: f64,
+    pub penalty: u32,
+}
+
 /// Finds the start events, the zone visits and tolerance visits of every
 /// turnpoint and the finish events of `records`, which are the scored
 /// flight's records up to the flight end.
@@ -109,8 +170,7 @@ pub fn task_events<'a>(
     task: &Task<f64>,
     options: &TaskOptions,
 ) -> TaskEvents<'a> {
-    let is_racing = matches!(task.kind, TaskKind::Racing);
-    assert!(is_racing, "the task must be a racing task");
+    assert_racing(task);
     let TaskOptions {
         start_line_tolerance,
         turnpoint_tolerance,
@@ -130,11 +190,8 @@ fn start_events<'a>(
     start: &TaskPoint<f64>,
     tolerance: &StartLineTolerance,
 ) -> Vec<StartEvent<'a>> {
-    let ObservationZone::Line { length } = start.zone else {
-        panic!("the start of a racing task must be a line");
-    };
     let (reference_point, bearing) = (start.reference_point, start.direction);
-    let half_width = length / 2.;
+    let half_width = start_half_width(start);
     let reach = match tolerance.rule {
         StartLineToleranceRule::Lateral => half_width + tolerance.distance,
         StartLineToleranceRule::Buffer => half_width,
@@ -157,11 +214,7 @@ fn turnpoint_events<'a>(
     turnpoint: &TaskPoint<f64>,
     tolerance: &TurnpointTolerance,
 ) -> Vec<ZoneEvent<'a>> {
-    let ObservationZone::TwoArc { shape, .. } = turnpoint.zone else {
-        panic!("a turnpoint of a racing task must not be a line");
-    };
-    let (reference_point, bearing) = (turnpoint.reference_point, turnpoint.direction);
-    let zone = PlacedZone::new(earth_model, reference_point, bearing, shape);
+    let zone = placed_turnpoint(earth_model, turnpoint);
     let mut events = zone_visits(records, &zone, Some(tolerance.distance));
     events.retain(|event| match (event, tolerance.reference) {
         (ZoneEvent::ToleranceVisit(visit), TurnpointToleranceReference::NearestFix) => {
@@ -195,4 +248,128 @@ fn finish_events<'a>(
             entries.map(FinishEvent::Entry).collect()
         }
     }
+}
+
+/// Flies `task` forward from `start`, one of `events.starts`, crediting each
+/// turnpoint in order and then the finish.
+///
+/// A turnpoint is credited at the first zone entry after the previous credit,
+/// or at the previous credit when the track is already inside. The finish is
+/// the first finish event at or after the last turnpoint credit.
+///
+/// # Panics
+///
+/// Like `task_events()`.
+pub fn task_solution(
+    events: &TaskEvents,
+    start: &StartEvent,
+    task: &Task<f64>,
+    options: &TaskOptions,
+) -> TaskSolution {
+    assert_racing(task);
+    let start = start_credit(start, &task.start, &options.start_line_tolerance);
+    let mut previous = start.time;
+    let mut turnpoints = Vec::new();
+    for (turnpoint, turnpoint_events) in iter::zip(&task.turnpoints, &events.turnpoints) {
+        let zone = placed_turnpoint(task.earth_model, turnpoint);
+        let Some(credit) = turnpoint_credit(turnpoint_events, &zone, previous) else {
+            break;
+        };
+        previous = credit.time;
+        turnpoints.push(credit);
+    }
+
+    let all_credited = turnpoints.len() == task.turnpoints.len();
+    let mut finishes = events.finishes.iter().map(FinishEvent::time);
+    let finish = finishes.find(|&time| time >= previous);
+    let finish = finish.filter(|_| all_credited);
+    let achievement = match finish {
+        Some(finish) => {
+            let time = round_to_second(finish).duration_since(round_to_second(start.time));
+            Achievement {
+                distance: task.distance(),
+                time: Some(time),
+            }
+        }
+        None => Achievement {
+            distance: 0.,
+            time: None,
+        },
+    };
+    TaskSolution {
+        start,
+        turnpoints,
+        finish,
+        achievement,
+    }
+}
+
+fn start_credit(
+    start: &StartEvent,
+    start_point: &TaskPoint<f64>,
+    tolerance: &StartLineTolerance,
+) -> StartCredit {
+    let breach_distance = match start {
+        StartEvent::Crossing(crossing) => {
+            let beyond_end = crossing.along - start_half_width(start_point);
+            Some(beyond_end).filter(|&distance| distance > 0.)
+        }
+        StartEvent::BufferVisit(visit) => Some(visit.last_fix_distance),
+    };
+    let breach = breach_distance.map(|distance| ToleranceBreach {
+        distance,
+        penalty: tolerance.penalty,
+    });
+    StartCredit {
+        time: start.time(),
+        breach,
+    }
+}
+
+fn turnpoint_credit(
+    events: &[ZoneEvent],
+    zone: &PlacedZone,
+    previous: Timestamp,
+) -> Option<TurnpointCredit> {
+    let visits = events.iter().filter_map(ZoneEvent::visit);
+    let mut visits =
+        visits.filter(|visit| visit.exit.as_ref().is_none_or(|exit| exit.time >= previous));
+    let visit = visits.next()?;
+    let entry = visit.entry.as_ref();
+    let time = entry.map_or(previous, |entry| entry.time.max(previous));
+    let fix_inside = |record: &Record| {
+        let fix = record.fix().expect("an entry ends at a valid fix");
+        zone.contains(fix.position())
+    };
+    let reach = match entry {
+        Some(entry) if !fix_inside(entry.fix_after) => TurnpointReach::SegmentOnly,
+        _ => TurnpointReach::Fix,
+    };
+    Some(TurnpointCredit { time, reach })
+}
+
+fn assert_racing(task: &Task<f64>) {
+    let is_racing = matches!(task.kind, TaskKind::Racing);
+    assert!(is_racing, "the task must be a racing task");
+}
+
+fn start_half_width(start: &TaskPoint<f64>) -> f64 {
+    let ObservationZone::Line { length } = start.zone else {
+        panic!("the start of a racing task must be a line");
+    };
+    length / 2.
+}
+
+fn placed_turnpoint(earth_model: EarthModel, turnpoint: &TaskPoint<f64>) -> PlacedZone {
+    let ObservationZone::TwoArc { shape, .. } = turnpoint.zone else {
+        panic!("a turnpoint of a racing task must not be a line");
+    };
+    let (reference_point, bearing) = (turnpoint.reference_point, turnpoint.direction);
+    PlacedZone::new(earth_model, reference_point, bearing, shape)
+}
+
+/// Rounds an instant to the nearest second, as start and finish times are.
+fn round_to_second(time: Timestamp) -> Timestamp {
+    time.round(Unit::Second)
+        .expect("rounding a timestamp to a second stays in range")
 }

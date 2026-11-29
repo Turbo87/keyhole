@@ -4,8 +4,8 @@ use insta::assert_snapshot;
 use jiff::{Timestamp, Unit};
 use keyhole_engine::flight_analysis::{
     FinishEvent, IgcFile, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents,
-    TaskOptions, TurnpointTolerance, TurnpointToleranceReference, ZoneCrossing, ZoneEvent,
-    task_events,
+    TaskOptions, TaskSolution, ToleranceBreach, TurnpointReach, TurnpointTolerance,
+    TurnpointToleranceReference, ZoneCrossing, ZoneEvent, task_events, task_solution,
 };
 use keyhole_engine::geodesy::EarthModel;
 use keyhole_engine::task::{Task, TaskKind};
@@ -27,6 +27,7 @@ fn options(rule: StartLineToleranceRule, reference: TurnpointToleranceReference)
     TaskOptions {
         start_line_tolerance: StartLineTolerance {
             distance: 0.5,
+            penalty: 50,
             rule,
         },
         turnpoint_tolerance: TurnpointTolerance {
@@ -222,4 +223,209 @@ fn panics_on_a_start_that_is_not_a_line() {
     let mut task = meridian_task();
     task.start.zone = cylinder(5.);
     task_events(&[], &task, &lateral(0.5));
+}
+
+/// A task due north along the meridian on the FAI sphere: a 2 km start line
+/// at 0°N, 500 m cylinders at 6'N and 12'N and a 2 km finish line at 18'N,
+/// which makes it about 33.358 km long.
+fn two_turnpoint_task() -> Task<f64> {
+    let minutes = |minutes: f64| (minutes / 60.).to_radians();
+    let points = [
+        (0., 0., line(1.)),
+        (0., minutes(6.), cylinder(0.5)),
+        (0., minutes(12.), cylinder(0.5)),
+        (0., minutes(18.), line(1.)),
+    ];
+    seeyou_task(TaskKind::Racing, &points, EarthModel::FaiSphere)
+}
+
+/// The solution of every start event, in time order.
+fn solutions(igc_file: &IgcFile, task: &Task<f64>, options: &TaskOptions) -> String {
+    let events = task_events(&igc_file.records, task, options);
+    render_solutions(&events, task, options)
+}
+
+fn render_solutions(events: &TaskEvents, task: &Task<f64>, options: &TaskOptions) -> String {
+    let solutions = events.starts.iter().map(|start| {
+        let solution = task_solution(events, start, task, options);
+        render_solution(&solution)
+    });
+    solutions.collect::<Vec<_>>().join("\n\n")
+}
+
+fn render_solution(solution: &TaskSolution) -> String {
+    let time = |time: Timestamp| {
+        let time = time.round(Unit::Millisecond).unwrap();
+        time.strftime("%H:%M:%S%.3f").to_string()
+    };
+    let breach = |breach: &ToleranceBreach| {
+        let ToleranceBreach { distance, penalty } = breach;
+        format!("  {distance:.3} km within tolerance, {penalty} points")
+    };
+    let start = &solution.start;
+    let start_breach = start.breach.as_ref().map(breach).unwrap_or_default();
+    let mut rows = vec![format!("start        {}{start_breach}", time(start.time))];
+    for turnpoint in &solution.turnpoints {
+        let reach = match &turnpoint.reach {
+            TurnpointReach::Fix => String::new(),
+            TurnpointReach::SegmentOnly => "  segment only".to_string(),
+        };
+        rows.push(format!("turnpoint    {}{reach}", time(turnpoint.time)));
+    }
+    if let Some(finish) = solution.finish {
+        rows.push(format!("finish       {}", time(finish)));
+    }
+    let distance = solution.achievement.distance;
+    rows.push(match solution.achievement.time {
+        Some(time) => format!("achievement  {distance:.3} km in {} s", time.as_secs()),
+        None => format!("achievement  {distance:.3} km"),
+    });
+    rows.join("\n")
+}
+
+/// A track along the meridian that crosses the start line, enters the first
+/// cylinder at a fix, flies through the second between two fixes outside it
+/// and crosses the finish line.
+const IN_ORDER: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000005000N00000000EA0050000500
+B1010100005900N00000000EA0050000500
+B1020000011500N00000000EA0050000500
+B1020100012500N00000000EA0050000500
+B1030000017900N00000000EA0050000500
+B1030100018100N00000000EA0050000500
+";
+
+#[test]
+fn credits_each_turnpoint_at_its_interpolated_entry() {
+    let igc_file = parse(IN_ORDER.as_bytes());
+    assert_snapshot!(solutions(&igc_file, &two_turnpoint_task(), &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:10:08.113
+    turnpoint    10:20:02.302  segment only
+    finish       10:30:05.000
+    achievement  33.358 km in 1800 s
+    ");
+}
+
+/// A track that passes the first cylinder about 1.85 km to the east, visits
+/// the second, returns to the first from the north, visits the second again
+/// and crosses the finish line.
+const OUT_OF_ORDER: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000006000N00001000EA0050000500
+B1020000011000N00000000EA0050000500
+B1020100011900N00000000EA0050000500
+B1030000006500N00000000EA0050000500
+B1030100006100N00000000EA0050000500
+B1040000011000N00000000EA0050000500
+B1040100011900N00000000EA0050000500
+B1050000017900N00000000EA0050000500
+B1050100018100N00000000EA0050000500
+";
+
+#[test]
+fn credits_a_turnpoint_only_after_the_previous_one() {
+    let igc_file = parse(OUT_OF_ORDER.as_bytes());
+    assert_snapshot!(solutions(&igc_file, &two_turnpoint_task(), &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:30:05.755
+    turnpoint    10:40:08.113
+    finish       10:50:05.000
+    achievement  33.358 km in 3000 s
+    ");
+}
+
+/// A track that enters a 1 km cylinder at 5.7'N before it reaches the 500 m
+/// cylinder at 6'N that comes first in the task, so it is already inside
+/// the second turnpoint when it reaches the first.
+const INSIDE_THE_NEXT_TURNPOINT: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000005000N00000000EA0050000500
+B1010100005900N00000000EA0050000500
+B1020000017900N00000000EA0050000500
+B1020100018100N00000000EA0050000500
+";
+
+#[test]
+fn credits_a_turnpoint_at_the_previous_credit_when_already_inside() {
+    let minutes = |minutes: f64| (minutes / 60.).to_radians();
+    let points = [
+        (0., 0., line(1.)),
+        (0., minutes(6.), cylinder(0.5)),
+        (0., minutes(5.7), cylinder(1.)),
+        (0., minutes(18.), line(1.)),
+    ];
+    let task = seeyou_task(TaskKind::Racing, &points, EarthModel::FaiSphere);
+    let igc_file = parse(INSIDE_THE_NEXT_TURNPOINT.as_bytes());
+    assert_snapshot!(solutions(&igc_file, &task, &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:10:08.113
+    turnpoint    10:10:08.113
+    finish       10:20:05.000
+    achievement  34.470 km in 1200 s
+    ");
+}
+
+#[test]
+fn a_start_within_the_start_line_tolerance_carries_a_breach() {
+    let igc_file = parse(START_CROSSINGS.as_bytes());
+    let task = meridian_task();
+    assert_snapshot!(solutions(&igc_file, &task, &lateral(0.5)), @"
+    start        10:00:05.000  0.297 km within tolerance, 50 points
+    achievement  0.000 km
+
+    start        10:00:45.000
+    achievement  0.000 km
+    ");
+    assert_snapshot!(solutions(&igc_file, &task, &buffer()), @"
+    start        10:00:10.000  0.350 km within tolerance, 50 points
+    achievement  0.000 km
+
+    start        10:00:45.000
+    achievement  0.000 km
+    ");
+}
+
+/// The solution of a task without turnpoints from a start file and a finish
+/// file.
+fn start_to_finish(start: &IgcFile, finish: &IgcFile, mut task: Task<f64>) -> String {
+    task.turnpoints.clear();
+    let options = lateral(0.5);
+    let events = TaskEvents {
+        starts: task_events(&start.records, &task, &options).starts,
+        turnpoints: Vec::new(),
+        finishes: task_events(&finish.records, &task, &options).finishes,
+    };
+    render_solutions(&events, &task, &options)
+}
+
+#[test]
+fn rounds_the_start_and_finish_to_the_nearest_second() {
+    let start = parse(include_bytes!("fixtures/start-line-2s-logger.igc"));
+    let finish = parse(include_bytes!("fixtures/finish-cylinder-2s-logger.igc"));
+    assert_snapshot!(start_to_finish(&start, &finish, edpa_task()), @"
+    start        11:13:29.208
+    finish       13:48:27.089
+    achievement  10.928 km in 9298 s
+    ");
+
+    let start = parse(include_bytes!("fixtures/start-line-4s-logger.igc"));
+    let finish = parse(include_bytes!("fixtures/finish-cylinder-4s-logger.igc"));
+    // The start and the finish share a reference point, so the task without
+    // its turnpoints has no distance.
+    assert_snapshot!(start_to_finish(&start, &finish, tocumwal_task()), @"
+    start        03:13:39.057
+    finish       06:52:04.993
+    achievement  0.000 km in 13106 s
+    ");
 }

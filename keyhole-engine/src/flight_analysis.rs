@@ -22,8 +22,9 @@ mod zone_visits;
 
 pub use line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
 pub use racing_task::{
-    FinishEvent, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents, TaskOptions,
-    TurnpointTolerance, TurnpointToleranceReference, task_events,
+    FinishEvent, StartCredit, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents,
+    TaskOptions, TaskSolution, ToleranceBreach, TurnpointCredit, TurnpointReach,
+    TurnpointTolerance, TurnpointToleranceReference, task_events, task_solution,
 };
 pub use zone_visits::{
     PlacedZone, ToleranceVisit, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
