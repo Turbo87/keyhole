@@ -214,6 +214,12 @@ fn canonical_rules_list_every_parameter() {
     maximum_altitude=2999.9 m
     scoring_end_time=18:00:00
     maximum_recording_interval=PT1S
+    start_line_tolerance_distance=0.5
+    start_line_tolerance_penalty=50
+    start_line_tolerance_rule=lateral
+    turnpoint_tolerance_distance=0.5
+    turnpoint_tolerance_penalty=50
+    turnpoint_tolerance_reference=nearest_fix_or_segment
     dm=50
     d1=212.5
     countback_places=0
@@ -221,11 +227,26 @@ fn canonical_rules_list_every_parameter() {
 }
 
 #[test]
+fn canonical_rules_name_the_tolerance_methods_of_annex_a() {
+    let rules = FAI_ANNEX_A_2025A.resolve(berlin(), &[]);
+    let canonical = canonical_rules(&rules);
+    let tolerances = canonical.lines().filter(|line| line.contains("tolerance"));
+    assert_snapshot!(tolerances.collect::<Vec<_>>().join("\n"), @"
+    start_line_tolerance_distance=0.5
+    start_line_tolerance_penalty=50
+    start_line_tolerance_rule=buffer
+    turnpoint_tolerance_distance=0.5
+    turnpoint_tolerance_penalty=50
+    turnpoint_tolerance_reference=nearest_fix
+    ");
+}
+
+#[test]
 fn the_rules_hash_of_both_editions_defaults_does_not_change() {
     let hash = |edition: &RuleSetEdition| rules_hash(&edition.resolve(berlin(), &[])).to_string();
 
-    assert_snapshot!(hash(&DAEC_SWO_2026), @"c0c65cb65ef2d39da925db157f8e63f4474f5fe6dfd8cb822b701f332f8f9f17");
-    assert_snapshot!(hash(&FAI_ANNEX_A_2025A), @"aa220916625be0b94cab7fe7af66d2e82a80392d81a0f715b33a41833df9ec9a");
+    assert_snapshot!(hash(&DAEC_SWO_2026), @"219f010d574c23942c3a24a5213cdea9e88c2a48e4f8dec97e82dccc067542df");
+    assert_snapshot!(hash(&FAI_ANNEX_A_2025A), @"764ea3b55d2894f0e1549c01eb771460f8625afbf4fa4ec8816d655b72c519e2");
 }
 
 #[test]
@@ -310,6 +331,8 @@ fn equal_effective_parameters_have_equal_rules_hashes_whatever_the_edition() {
     let daec = DAEC_SWO_2026.resolve(berlin(), &[]);
     let mut fai = FAI_ANNEX_A_2025A.resolve(berlin(), &[daec_start_and_delivery]);
     fai.countback_places = daec.countback_places;
+    fai.analysis.start_line_tolerance = daec.analysis.start_line_tolerance.clone();
+    fai.analysis.turnpoint_tolerance = daec.analysis.turnpoint_tolerance.clone();
 
     assert_eq!(fai, daec);
     assert_eq!(rules_hash(&fai), rules_hash(&daec));

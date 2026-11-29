@@ -220,6 +220,10 @@ _Avoid_: Control point
 A task point between the start and the finish.
 _Avoid_: Waypoint (the named location a turnpoint uses), control point
 
+**Turnpoint tolerance**:
+How far a flight may miss a turnpoint's observation zone and still have the turnpoint credited with a penalty, measured from the nearest fix or from the nearest fix or track segment as the rule set defines.
+_Avoid_: Near miss
+
 **Observation zone**:
 The area or line around a reference point that a flight has to reach or cross, such as a line, cylinder, sector or keyhole.
 _Avoid_: OZ, turn area (when the shape matters)

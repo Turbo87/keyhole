@@ -4,7 +4,7 @@ use approx::assert_abs_diff_eq;
 use insta::assert_snapshot;
 use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 use keyhole_engine::flight_analysis::{
-    IgcFile, NearMiss, PlacedZone, Record, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
+    IgcFile, PlacedZone, Record, ToleranceVisit, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
 };
 use keyhole_engine::geodesy::{EarthModel, LngLat};
 use keyhole_engine::task::{ObservationZone, Task, TaskKind, TaskPoint, TwoArcZone};
@@ -415,18 +415,21 @@ fn render(events: &[ZoneEvent]) -> String {
         ZoneEvent::Visit(ZoneVisit { entry, exit }) => {
             format!("visit      entry {}  exit {}", crossing(entry), crossing(exit))
         }
-        ZoneEvent::NearMiss(NearMiss {
+        ZoneEvent::ToleranceVisit(ToleranceVisit {
             first_fix,
             last_fix,
             nearest_fix,
             nearest_fix_distance,
-            nearest_line: [before, after],
-            nearest_line_distance,
+            nearest_segment: [before, after],
+            nearest_segment_time,
+            nearest_segment_distance,
         }) => {
             let [first, last, nearest, before, after] =
                 [first_fix, last_fix, nearest_fix, before, after].map(|record| time(record));
+            let nearest_segment_time = nearest_segment_time.round(Unit::Millisecond).unwrap();
+            let nearest_segment_time = nearest_segment_time.strftime("%H:%M:%S%.3f");
             format!(
-                "near miss  {first}-{last}  nearest fix {nearest} {nearest_fix_distance:.3} km  nearest line {before}-{after} {nearest_line_distance:.3} km"
+                "tolerance visit  {first}-{last}  nearest fix {nearest} {nearest_fix_distance:.3} km  nearest segment {before}-{after} at {nearest_segment_time} {nearest_segment_distance:.3} km"
             )
         }
     });
@@ -460,11 +463,11 @@ B1000100000200N00000600EA0050000500
 ";
 
 #[test]
-fn a_line_that_misses_a_cylinder_is_a_near_miss_within_the_tolerance() {
+fn a_line_that_misses_a_cylinder_is_a_tolerance_visit_within_the_tolerance() {
     let igc_file = parse(CYLINDER_MISS.as_bytes());
     let shape = TwoArcZone::cylinder(0.3);
     assert_snapshot!(render(&events(&igc_file, 0., shape, None)), @"");
-    assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.1))), @"near miss  10:00:00-10:00:10  nearest fix 10:00:00 0.698 km  nearest line 10:00:00-10:00:10 0.071 km");
+    assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.1))), @"tolerance visit  10:00:00-10:00:10  nearest fix 10:00:00 0.698 km  nearest segment 10:00:00-10:00:10 at 10:00:04.545 0.071 km");
     assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.05))), @"");
 }
 
@@ -480,7 +483,7 @@ B1000300000000N00000700EA0050000500
 ";
 
 #[test]
-fn a_run_within_the_tolerance_that_reaches_the_zone_is_no_near_miss() {
+fn a_run_within_the_tolerance_that_reaches_the_zone_is_no_tolerance_visit() {
     let igc_file = parse(CYLINDER_APPROACH.as_bytes());
     let events = events(&igc_file, 0., TwoArcZone::cylinder(0.5), Some(0.5));
     assert_snapshot!(render(&events), @"visit      entry 10:00:11.628 (10:00:10-10:00:20)  exit 10:00:18.372 (10:00:10-10:00:20)");
@@ -567,7 +570,7 @@ fn only_valid_fixes_count() {
     assert_snapshot!(render(&events), @"visit      entry 10:00:02.302 (10:00:00-10:00:10)  exit 10:00:07.698 (10:00:00-10:00:10)");
 }
 
-/// The zone visits and near misses of an IGC fixture at a task point.
+/// The zone visits and tolerance visits of an IGC fixture at a task point.
 fn task_point_events<'a>(
     igc_file: &'a IgcFile,
     task: &Task<f64>,
@@ -668,9 +671,9 @@ fn visits_of_a_500_m_cylinder_with_a_1_s_logger() {
 
 /// The published results penalise this turnpoint as "missed by 27m".
 #[test]
-fn near_miss_of_a_500_m_cylinder() {
-    let igc_file = parse(include_bytes!("fixtures/turnpoint-near-miss.igc"));
+fn tolerance_visit_of_a_500_m_cylinder() {
+    let igc_file = parse(include_bytes!("fixtures/turnpoint-tolerance-visit.igc"));
     let task = montlucon_task();
     let events = task_point_events(&igc_file, &task, &task.turnpoints[3], Some(0.1));
-    assert_snapshot!(render(&events), @"near miss  15:02:49-15:02:58  nearest fix 15:02:54 0.027 km  nearest line 15:02:53-15:02:54 0.027 km");
+    assert_snapshot!(render(&events), @"tolerance visit  15:02:49-15:02:58  nearest fix 15:02:54 0.027 km  nearest segment 15:02:53-15:02:54 at 15:02:54.000 0.027 km");
 }

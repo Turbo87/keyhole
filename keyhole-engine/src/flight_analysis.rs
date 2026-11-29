@@ -17,10 +17,18 @@ use crate::geodesy::LngLat;
 mod flat_estimate;
 mod flight_detection;
 mod line_crossings;
+mod racing_task;
 mod zone_visits;
 
-pub use line_crossings::{LineCrossing, line_crossings};
-pub use zone_visits::{NearMiss, PlacedZone, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits};
+pub use line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
+pub use racing_task::{
+    FinishEvent, StartCredit, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents,
+    TaskOptions, TaskSolution, ToleranceBreach, TurnpointCredit, TurnpointReach,
+    TurnpointTolerance, TurnpointToleranceReference, select_solution, task_events, task_solution,
+};
+pub use zone_visits::{
+    PlacedZone, ToleranceVisit, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
+};
 
 /// One recording of a logger. The times of its records are times of day
 /// until they are resolved to points in time.
