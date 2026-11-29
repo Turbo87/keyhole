@@ -66,18 +66,18 @@ pub struct ZoneCrossing<'a> {
 /// without reaching it.
 #[derive(Debug)]
 pub struct ToleranceVisit<'a> {
-    /// The first fix of the first line within the tolerance.
+    /// The first fix of the first track segment within the tolerance.
     pub first_fix: &'a Record,
-    /// The last fix of the last line within the tolerance.
+    /// The last fix of the last track segment within the tolerance.
     pub last_fix: &'a Record,
     /// The fix of the stretch that is closest to the zone.
     pub nearest_fix: &'a Record,
     /// The distance from `nearest_fix` to the zone, in km.
     pub nearest_fix_distance: f64,
-    /// The two fixes of the line that comes closest to the zone.
-    pub nearest_line: [&'a Record; 2],
-    /// The distance from that line to the zone, in km.
-    pub nearest_line_distance: f64,
+    /// The two fixes of the track segment that comes closest to the zone.
+    pub nearest_segment: [&'a Record; 2],
+    /// The distance from that segment to the zone, in km.
+    pub nearest_segment_distance: f64,
 }
 
 /// The visits of a track to `zone`, and its tolerance visits when a `tolerance`
@@ -222,8 +222,8 @@ impl<'a> TrackState<'a> {
             last_fix: from.record,
             nearest_fix: from.record,
             nearest_fix_distance: zone.map_distance(from_map),
-            nearest_line: [from.record, to.record],
-            nearest_line_distance: distance,
+            nearest_segment: [from.record, to.record],
+            nearest_segment_distance: distance,
         });
         tolerance_visit.last_fix = to.record;
         let to_distance = zone.map_distance(to_map);
@@ -231,9 +231,9 @@ impl<'a> TrackState<'a> {
             tolerance_visit.nearest_fix = to.record;
             tolerance_visit.nearest_fix_distance = to_distance;
         }
-        if distance < tolerance_visit.nearest_line_distance {
-            tolerance_visit.nearest_line = [from.record, to.record];
-            tolerance_visit.nearest_line_distance = distance;
+        if distance < tolerance_visit.nearest_segment_distance {
+            tolerance_visit.nearest_segment = [from.record, to.record];
+            tolerance_visit.nearest_segment_distance = distance;
         }
     }
 

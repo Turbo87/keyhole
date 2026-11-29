@@ -420,13 +420,13 @@ fn render(events: &[ZoneEvent]) -> String {
             last_fix,
             nearest_fix,
             nearest_fix_distance,
-            nearest_line: [before, after],
-            nearest_line_distance,
+            nearest_segment: [before, after],
+            nearest_segment_distance,
         }) => {
             let [first, last, nearest, before, after] =
                 [first_fix, last_fix, nearest_fix, before, after].map(|record| time(record));
             format!(
-                "tolerance visit  {first}-{last}  nearest fix {nearest} {nearest_fix_distance:.3} km  nearest line {before}-{after} {nearest_line_distance:.3} km"
+                "tolerance visit  {first}-{last}  nearest fix {nearest} {nearest_fix_distance:.3} km  nearest segment {before}-{after} {nearest_segment_distance:.3} km"
             )
         }
     });
@@ -464,7 +464,7 @@ fn a_line_that_misses_a_cylinder_is_a_tolerance_visit_within_the_tolerance() {
     let igc_file = parse(CYLINDER_MISS.as_bytes());
     let shape = TwoArcZone::cylinder(0.3);
     assert_snapshot!(render(&events(&igc_file, 0., shape, None)), @"");
-    assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.1))), @"tolerance visit  10:00:00-10:00:10  nearest fix 10:00:00 0.698 km  nearest line 10:00:00-10:00:10 0.071 km");
+    assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.1))), @"tolerance visit  10:00:00-10:00:10  nearest fix 10:00:00 0.698 km  nearest segment 10:00:00-10:00:10 0.071 km");
     assert_snapshot!(render(&events(&igc_file, 0., shape, Some(0.05))), @"");
 }
 
@@ -672,5 +672,5 @@ fn tolerance_visit_of_a_500_m_cylinder() {
     let igc_file = parse(include_bytes!("fixtures/turnpoint-tolerance-visit.igc"));
     let task = montlucon_task();
     let events = task_point_events(&igc_file, &task, &task.turnpoints[3], Some(0.1));
-    assert_snapshot!(render(&events), @"tolerance visit  15:02:49-15:02:58  nearest fix 15:02:54 0.027 km  nearest line 15:02:53-15:02:54 0.027 km");
+    assert_snapshot!(render(&events), @"tolerance visit  15:02:49-15:02:58  nearest fix 15:02:54 0.027 km  nearest segment 15:02:53-15:02:54 0.027 km");
 }
