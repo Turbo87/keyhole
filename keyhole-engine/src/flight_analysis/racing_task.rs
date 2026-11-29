@@ -1,6 +1,7 @@
 //! The racing task stage of flight analysis, from the start line to the
 //! finish, built on line crossings and zone visits.
 
+use std::cmp::Reverse;
 use std::iter;
 
 use jiff::{Timestamp, Unit};
@@ -123,6 +124,26 @@ pub struct TaskSolution {
     /// The unrounded instant of the finish, or `None` without a finish.
     pub finish: Option<Timestamp>,
     pub achievement: Achievement,
+}
+
+impl TaskSolution {
+    /// The penalty points of the start and turnpoints credited within their
+    /// tolerances.
+    pub fn penalty(&self) -> u32 {
+        let start = self.start.breach.iter();
+        let reaches = self.turnpoints.iter().map(|turnpoint| &turnpoint.reach);
+        let turnpoints = reaches.filter_map(|reach| match reach {
+            TurnpointReach::Tolerance(breach) => Some(breach),
+            TurnpointReach::Fix | TurnpointReach::SegmentOnly => None,
+        });
+        start.chain(turnpoints).map(|breach| breach.penalty).sum()
+    }
+
+    /// The task distance over the time in km/s, or 0 without a finish.
+    fn speed(&self) -> f64 {
+        let Achievement { distance, time } = self.achievement;
+        time.map_or(0., |time| distance / time.as_secs_f64())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -401,4 +422,31 @@ fn placed_turnpoint(earth_model: EarthModel, turnpoint: &TaskPoint<f64>) -> Plac
 fn round_to_second(time: Timestamp) -> Timestamp {
     time.round(Unit::Second)
         .expect("rounding a timestamp to a second stays in range")
+}
+
+/// Picks the solution in use from the solutions of a file's start events, or
+/// `None` without one.
+///
+/// A solution whose start comes after the finish of another solution is never
+/// in use (Annex A 7.4.3.6). Of the rest, the solution in use is the one that
+/// finishes, then credits the most turnpoints, then has the fewest penalty
+/// points, then the highest speed and then the latest start. This order
+/// stands in for the most points (SWO 7.3.8, Annex A 7.4.3.6), which depend
+/// on the day parameters and cannot be known from one file.
+pub fn select_solution(solutions: &[TaskSolution]) -> Option<&TaskSolution> {
+    let finishes = solutions.iter().filter_map(|solution| solution.finish);
+    let first_finish = finishes.min();
+    let before_first_finish =
+        |solution: &&TaskSolution| first_finish.is_none_or(|finish| solution.start.time <= finish);
+    let rank = |solution: &TaskSolution| {
+        let (finished, penalty) = (solution.finish.is_some(), solution.penalty());
+        (finished, solution.turnpoints.len(), Reverse(penalty))
+    };
+    let candidates = solutions.iter().filter(before_first_finish);
+    candidates.max_by(|a, b| {
+        let by_rank = rank(a).cmp(&rank(b));
+        let by_speed = || a.speed().total_cmp(&b.speed());
+        let by_start = || a.start.time.cmp(&b.start.time);
+        by_rank.then_with(by_speed).then_with(by_start)
+    })
 }

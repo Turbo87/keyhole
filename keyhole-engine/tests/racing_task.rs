@@ -2,10 +2,12 @@ mod support;
 
 use insta::assert_snapshot;
 use jiff::{Timestamp, Unit};
+use keyhole_engine::day_scoring::Achievement;
 use keyhole_engine::flight_analysis::{
-    FinishEvent, IgcFile, StartEvent, StartLineTolerance, StartLineToleranceRule, TaskEvents,
-    TaskOptions, TaskSolution, ToleranceBreach, TurnpointReach, TurnpointTolerance,
-    TurnpointToleranceReference, ZoneCrossing, ZoneEvent, task_events, task_solution,
+    FinishEvent, IgcFile, StartCredit, StartEvent, StartLineTolerance, StartLineToleranceRule,
+    TaskEvents, TaskOptions, TaskSolution, ToleranceBreach, TurnpointCredit, TurnpointReach,
+    TurnpointTolerance, TurnpointToleranceReference, ZoneCrossing, ZoneEvent, select_solution,
+    task_events, task_solution,
 };
 use keyhole_engine::geodesy::EarthModel;
 use keyhole_engine::task::{Task, TaskKind};
@@ -521,4 +523,162 @@ fn rounds_the_start_and_finish_to_the_nearest_second() {
     finish       06:52:04.993
     achievement  0.000 km in 13106 s
     ");
+}
+
+/// A solution of a task with two turnpoints and a distance of 100 km, with
+/// times of day on 2024-06-16 UTC and every penalty on the start.
+fn solution(start: &str, turnpoints: usize, finish: Option<&str>, penalty: u32) -> TaskSolution {
+    let time = |time: &str| format!("2024-06-16T{time}Z").parse::<Timestamp>().unwrap();
+    let start = time(start);
+    let finish = finish.map(time);
+    let breach = ToleranceBreach {
+        distance: 0.3,
+        penalty,
+    };
+    let credit = TurnpointCredit {
+        time: start,
+        reach: TurnpointReach::Fix,
+    };
+    let achievement = match finish {
+        Some(finish) => Achievement {
+            distance: 100.,
+            time: Some(finish.duration_since(start)),
+        },
+        None => Achievement {
+            distance: 0.,
+            time: None,
+        },
+    };
+    TaskSolution {
+        start: StartCredit {
+            time: start,
+            breach: (penalty > 0).then_some(breach),
+        },
+        turnpoints: vec![credit; turnpoints],
+        finish,
+        achievement,
+    }
+}
+
+/// The start of the selected solution, or `none`.
+fn selected_start(solutions: &[TaskSolution]) -> String {
+    let selected = select_solution(solutions);
+    selected.map_or("none".to_string(), |solution| {
+        solution.start.time.strftime("%H:%M:%S").to_string()
+    })
+}
+
+#[test]
+fn selects_the_faster_finisher_and_the_later_start_at_equal_speed() {
+    let earlier = solution("10:00:00", 2, Some("12:00:00"), 0);
+    let faster = solution("10:05:00", 2, Some("12:00:00"), 0);
+    assert_snapshot!(selected_start(&[earlier.clone(), faster]), @"10:05:00");
+    let later = solution("10:30:00", 2, Some("12:30:00"), 0);
+    assert_snapshot!(selected_start(&[earlier, later]), @"10:30:00");
+}
+
+#[test]
+fn selects_fewer_penalty_points_over_speed_and_a_finish_over_fewer_penalty_points() {
+    let slower = solution("10:00:00", 2, Some("12:00:00"), 0);
+    let penalised = solution("10:30:00", 2, Some("12:00:00"), 50);
+    assert_snapshot!(selected_start(&[slower, penalised.clone()]), @"10:00:00");
+    let unfinished = solution("10:45:00", 2, None, 0);
+    assert_snapshot!(selected_start(&[penalised, unfinished]), @"10:30:00");
+}
+
+#[test]
+fn selects_more_credited_turnpoints_without_a_finish() {
+    let further = solution("10:00:00", 2, None, 50);
+    let shorter = solution("10:30:00", 1, None, 0);
+    assert_snapshot!(selected_start(&[further, shorter]), @"10:00:00");
+}
+
+#[test]
+fn never_selects_a_start_after_the_finish_of_another_solution() {
+    let first = solution("10:00:00", 2, Some("11:00:00"), 0);
+    let relaunch = solution("11:30:00", 2, Some("12:00:00"), 0);
+    assert_snapshot!(selected_start(&[first, relaunch]), @"10:00:00");
+}
+
+#[test]
+fn selects_none_without_a_solution() {
+    assert_snapshot!(selected_start(&[]), @"none");
+}
+
+/// The solution in use of a file, or `none`.
+fn selected(igc_file: &IgcFile, task: &Task<f64>, options: &TaskOptions) -> String {
+    let events = task_events(&igc_file.records, task, options);
+    let solutions = events.starts.iter();
+    let solutions = solutions.map(|start| task_solution(&events, start, task, options));
+    let solutions: Vec<_> = solutions.collect();
+    select_solution(&solutions).map_or("none".to_string(), render_solution)
+}
+
+/// A track that crosses the start line twice, visits the turnpoint and
+/// crosses the finish line.
+const TWO_STARTS: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1005000000100S00000000EA0050000500
+B1005100000100N00000000EA0050000500
+B1010000005000N00000000EA0050000500
+B1010100005900N00000000EA0050000500
+B1020000011900N00000000EA0050000500
+B1020100012100N00000000EA0050000500
+";
+
+#[test]
+fn a_finisher_crossing_the_start_line_twice_uses_the_faster_solution() {
+    let igc_file = parse(TWO_STARTS.as_bytes());
+    assert_snapshot!(selected(&igc_file, &meridian_task(), &lateral(0.5)), @"
+    start        10:05:05.000
+    turnpoint    10:10:08.113
+    finish       10:20:05.000
+    achievement  22.239 km in 900 s
+    ");
+}
+
+/// A track that crosses the start line, returns behind it and passes
+/// within 500 m of its east end, then visits the turnpoint and crosses the
+/// finish line.
+const CROSSING_THEN_BUFFER_VISIT: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1001000000500S00000000EA0050000500
+B1005000000100S00000700EA0050000500
+B1005100000100N00000700EA0050000500
+B1010000005000N00000000EA0050000500
+B1010100005900N00000000EA0050000500
+B1020000011900N00000000EA0050000500
+B1020100012100N00000000EA0050000500
+";
+
+#[test]
+fn a_finishing_crossing_is_selected_over_a_buffer_start() {
+    let igc_file = parse(CROSSING_THEN_BUFFER_VISIT.as_bytes());
+    assert_snapshot!(selected(&igc_file, &meridian_task(), &buffer()), @"
+    start        10:00:05.000
+    turnpoint    10:10:08.113
+    finish       10:20:05.000
+    achievement  22.239 km in 1200 s
+    ");
+}
+
+/// A track whose only start line crossing lies about 705 m beyond its east
+/// end.
+const CROSSING_FAR_BEYOND_THE_END: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000920EA0050000500
+B1000100000100N00000920EA0050000500
+";
+
+#[test]
+fn selects_no_solution_without_a_start_event() {
+    let igc_file = parse(CROSSING_FAR_BEYOND_THE_END.as_bytes());
+    assert_snapshot!(selected(&igc_file, &meridian_task(), &lateral(0.5)), @"none");
 }
