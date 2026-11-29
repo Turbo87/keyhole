@@ -11,6 +11,9 @@ use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 
 use keyhole_engine::day_scoring::ScoringParameters;
+use keyhole_engine::flight_analysis::{
+    StartLineTolerance, StartLineToleranceRule, TurnpointTolerance, TurnpointToleranceReference,
+};
 use keyhole_engine::geodesy::EarthModel;
 use keyhole_engine::task::ObservationZone;
 
@@ -85,6 +88,17 @@ pub static DAEC_SWO_2026: RuleSetEdition = RuleSetEdition {
             maximum_altitude: None,
             scoring_end_time: None,
             maximum_recording_interval: SignedDuration::from_secs(1),
+            // SWO 7.5 and 10.5.8.
+            start_line_tolerance: StartLineTolerance {
+                distance: 0.5,
+                penalty: 50,
+                rule: StartLineToleranceRule::Lateral,
+            },
+            turnpoint_tolerance: TurnpointTolerance {
+                distance: 0.5,
+                penalty: 50,
+                reference: TurnpointToleranceReference::NearestFixOrSegment,
+            },
         },
         scoring: ScoringParameters { dm: 100., d1: 250. },
         countback_places: 0,
@@ -139,6 +153,17 @@ pub static FAI_ANNEX_A_2025A: RuleSetEdition = RuleSetEdition {
             maximum_altitude: None,
             scoring_end_time: None,
             maximum_recording_interval: SignedDuration::from_secs(1),
+            // Annex A 7.4.3.3 and 8.7.
+            start_line_tolerance: StartLineTolerance {
+                distance: 0.5,
+                penalty: 50,
+                rule: StartLineToleranceRule::Buffer,
+            },
+            turnpoint_tolerance: TurnpointTolerance {
+                distance: 0.5,
+                penalty: 50,
+                reference: TurnpointToleranceReference::NearestFix,
+            },
         },
         scoring: ScoringParameters { dm: 100., d1: 250. },
         countback_places: 3,
@@ -292,6 +317,8 @@ pub struct AnalysisParameters {
     pub scoring_end_time: Option<Time>,
     /// The longest recording interval that a logger may record fixes at.
     pub maximum_recording_interval: SignedDuration,
+    pub start_line_tolerance: StartLineTolerance,
+    pub turnpoint_tolerance: TurnpointTolerance,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -391,6 +418,8 @@ pub fn canonical_rules(rules: &Rules) -> String {
         maximum_altitude,
         scoring_end_time,
         maximum_recording_interval,
+        start_line_tolerance,
+        turnpoint_tolerance,
     } = analysis;
     let ScoringParameters { dm, d1 } = scoring;
 
@@ -404,6 +433,24 @@ pub fn canonical_rules(rules: &Rules) -> String {
     let time_zone = time_zone.expect("resolve() only accepts IANA time zones");
     let time = |time: &Option<Time>| or_none(time.map(|time| TIMES.time_to_string(&time)));
     let duration = |duration: &SignedDuration| DURATIONS.duration_to_string(duration);
+    let StartLineTolerance {
+        distance: start_line_distance,
+        penalty: start_line_penalty,
+        rule: start_line_rule,
+    } = start_line_tolerance;
+    let start_line_rule = match start_line_rule {
+        StartLineToleranceRule::Lateral => "lateral",
+        StartLineToleranceRule::Buffer => "buffer",
+    };
+    let TurnpointTolerance {
+        distance: turnpoint_distance,
+        penalty: turnpoint_penalty,
+        reference: turnpoint_reference,
+    } = turnpoint_tolerance;
+    let turnpoint_reference = match turnpoint_reference {
+        TurnpointToleranceReference::NearestFix => "nearest_fix",
+        TurnpointToleranceReference::NearestFixOrSegment => "nearest_fix_or_segment",
+    };
     let maximum_altitude = maximum_altitude.map(|altitude| match altitude {
         Altitude::Msl(altitude) => format!("{altitude} m"),
         Altitude::FlightLevel(level) => format!("FL{level}"),
@@ -432,6 +479,24 @@ pub fn canonical_rules(rules: &Rules) -> String {
         (
             "maximum_recording_interval",
             duration(maximum_recording_interval),
+        ),
+        (
+            "start_line_tolerance_distance",
+            start_line_distance.to_string(),
+        ),
+        (
+            "start_line_tolerance_penalty",
+            start_line_penalty.to_string(),
+        ),
+        ("start_line_tolerance_rule", start_line_rule.to_string()),
+        (
+            "turnpoint_tolerance_distance",
+            turnpoint_distance.to_string(),
+        ),
+        ("turnpoint_tolerance_penalty", turnpoint_penalty.to_string()),
+        (
+            "turnpoint_tolerance_reference",
+            turnpoint_reference.to_string(),
         ),
         ("dm", dm.to_string()),
         ("d1", d1.to_string()),
