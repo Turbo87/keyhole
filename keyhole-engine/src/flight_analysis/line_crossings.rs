@@ -1,5 +1,7 @@
-//! Forward crossings of start and finish lines.
+//! Forward crossings of start and finish lines, and visits of a track to a
+//! buffer around them.
 
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use jiff::Timestamp;
@@ -64,6 +66,78 @@ pub fn line_crossings<'a>(
     crossings.collect()
 }
 
+/// A stretch of the track within a buffer around a start or finish line: a
+/// run of consecutive valid fixes within a distance of the line, without a
+/// forward crossing of the line within its half width.
+#[derive(Debug)]
+pub struct BufferVisit<'a> {
+    pub first_fix: &'a Record,
+    pub last_fix: &'a Record,
+    /// The distance from `last_fix` to the line, in km.
+    pub last_fix_distance: f64,
+}
+
+/// The visits of a track to the buffer within `distance` of the line through
+/// `reference_point` perpendicular to `bearing`, in degrees, that reaches
+/// `half_width` to either side, in time order. Distances are in km and only
+/// valid fixes count.
+///
+/// A run of fixes within the distance is no visit when a forward crossing
+/// within the half width lies on a track segment from or to one of its fixes,
+/// since that crossing is a better start than the run's last fix.
+pub fn buffer_visits<'a>(
+    records: &'a [Record],
+    earth_model: EarthModel,
+    reference_point: LngLat,
+    bearing: f64,
+    half_width: f64,
+    distance: f64,
+) -> Vec<BufferVisit<'a>> {
+    let line = FlatLine::new(earth_model, reference_point, bearing);
+    // The distance from a position to the line, or `None` beyond `distance`.
+    let distance_within = |position: LngLat| {
+        if line.minimum_distance(position, half_width) > distance {
+            return None;
+        }
+        let offset = earth_model.line_offset(reference_point, bearing, position);
+        let beyond_end = (offset.along.abs() - half_width).max(0.);
+        let line_distance = offset.across.hypot(beyond_end);
+        (line_distance <= distance).then_some(line_distance)
+    };
+    let crossings = line_crossings(records, earth_model, reference_point, bearing);
+    let crossings = crossings.iter().filter(|c| c.along <= half_width);
+    let crossed: HashSet<usize> = crossings.map(|c| c.fix_before.line).collect();
+
+    let fixes = records.iter().filter_map(|record| {
+        let fix = record.fix().filter(|fix| fix.valid)?;
+        Some((record, distance_within(fix.position())))
+    });
+    let fixes: Vec<_> = fixes.collect();
+    let mut visits = Vec::new();
+    let mut start = 0;
+    for run in fixes.chunk_by(|(_, a), (_, b)| a.is_some() == b.is_some()) {
+        let end = start + run.len();
+        // The segments from and to the run's fixes start at the fix before the
+        // run and at each of its fixes.
+        let segment_starts = &fixes[start.saturating_sub(1)..end];
+        let mut segment_starts = segment_starts.iter().map(|(record, _)| record.line);
+        let crossing = segment_starts.any(|line_number| crossed.contains(&line_number));
+        let (first_fix, _) = run[0];
+        let (last_fix, last_fix_distance) = run[run.len() - 1];
+        if let Some(last_fix_distance) = last_fix_distance
+            && !crossing
+        {
+            visits.push(BufferVisit {
+                first_fix,
+                last_fix,
+                last_fix_distance,
+            });
+        }
+        start = end;
+    }
+    visits
+}
+
 /// The start or finish line drawn on a flat map around its reference point.
 /// It quickly tells which side of the line a position is on, or that it is
 /// too close to the line to tell without the exact geodesic calculation.
@@ -80,6 +154,16 @@ impl FlatLine {
             estimate: FlatEstimate::new(earth_model, reference_point),
             bearing: Point::new(sin, cos),
         }
+    }
+
+    /// The least that the distance from `position` to the part of the line
+    /// within `half_width` of the reference point can be, in km.
+    fn minimum_distance(&self, position: LngLat, half_width: f64) -> f64 {
+        let position = self.estimate.project(position);
+        let across = position.point.dot(self.bearing);
+        let along = position.point.cross(self.bearing);
+        let beyond_end = (along.abs() - half_width).max(0.);
+        across.hypot(beyond_end) - position.margin
     }
 
     /// The range that the exact `LineOffset::across` of `position` lies in,

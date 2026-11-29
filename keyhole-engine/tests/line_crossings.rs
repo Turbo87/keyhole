@@ -2,7 +2,7 @@ mod support;
 
 use insta::assert_snapshot;
 use jiff::{RoundMode, SignedDuration, Timestamp, TimestampRound, Unit};
-use keyhole_engine::flight_analysis::{IgcFile, LineCrossing, line_crossings};
+use keyhole_engine::flight_analysis::{IgcFile, LineCrossing, buffer_visits, line_crossings};
 use keyhole_engine::geodesy::{EarthModel, LngLat};
 use keyhole_engine::task::{ObservationZone, Task, TaskKind};
 use support::{cylinder, edpa_task, line, parse, reducing_cylinder, seeyou_task, tocumwal_task};
@@ -233,4 +233,118 @@ fn finish_line_crossing() {
     15:34:53.431  15:34:53  15:34:54  0.025 km
     ");
     assert_crossed_at(&crossings, RoundMode::Ceil, "2024-06-09T15:34:54Z");
+}
+
+fn visits(track: &'static str, half_width: f64) -> String {
+    let igc_file = parse(track.as_bytes());
+    let records = &igc_file.records;
+    let earth_model = EarthModel::FaiSphere;
+    let visits = buffer_visits(records, earth_model, REFERENCE_POINT, 90., half_width, 0.5);
+    let rows = visits.iter().map(|visit| {
+        let first = visit.first_fix.time.strftime("%H:%M:%S");
+        let last = visit.last_fix.time.strftime("%H:%M:%S");
+        let distance = visit.last_fix_distance;
+        format!("{first}-{last}  {distance:.3} km")
+    });
+    rows.collect::<Vec<_>>().join("\n")
+}
+
+/// A track along the equator that comes within 500 m of the meridian from
+/// the west twice without crossing it, with an invalid fix on the meridian
+/// during the second visit.
+const TWO_BUFFER_VISITS: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000000N00000600WA0050000500
+B1000100000000N00000200WA0050000500
+B1000200000000N00000100WA0050000500
+B1000300000000N00000400WA0050000500
+B1000400000000N00000250WA0050000500
+B1000500000000N00000000EV0050000500
+B1001000000000N00000150WA0050000500
+B1001100000000N00000600WA0050000500
+";
+
+#[test]
+fn a_buffer_visit_runs_over_consecutive_valid_fixes_within_the_distance() {
+    assert_snapshot!(visits(TWO_BUFFER_VISITS, 5.), @"
+    10:00:10-10:00:20  0.185 km
+    10:00:40-10:01:00  0.278 km
+    ");
+}
+
+/// A track about 370 m west of the meridian that flies south from about
+/// 2965 m to 2780 m north of the reference point and back, where 0.001' is
+/// about 1.85 m both ways on the FAI sphere.
+const BEYOND_THE_END: &str = "\
+ALXVABC
+HFDTE160624
+B1000000001600N00000200WA0050000500
+B1000100001500N00000200WA0050000500
+B1000200001600N00000200WA0050000500
+";
+
+#[test]
+fn beyond_its_end_the_distance_is_to_the_end_of_the_line() {
+    // 280 m beyond the end is about 464 m from it, and 465 m beyond is about
+    // 594 m from it.
+    assert_snapshot!(visits(BEYOND_THE_END, 2.5), @"10:00:10-10:00:10  0.464 km");
+    assert_snapshot!(visits(BEYOND_THE_END, 3.), @"10:00:00-10:00:20  0.371 km");
+}
+
+/// A track along the equator that crosses the meridian eastwards between two
+/// fixes within 500 m of it.
+const CROSSING_WITHIN: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000000N00000600WA0050000500
+B1000100000000N00000200WA0050000500
+B1000200000000N00000200EA0050000500
+B1000300000000N00000600EA0050000500
+";
+
+/// A track along the equator that crosses the meridian eastwards between the
+/// last fix within 500 m of it and a fix about 741 m beyond it.
+const CROSSING_ON_LEAVING: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000000N00000600WA0050000500
+B1000100000000N00000100WA0050000500
+B1000200000000N00000200WA0050000500
+B1000300000000N00000400EA0050000500
+";
+
+#[test]
+fn a_run_next_to_a_crossing_within_the_half_width_is_no_buffer_visit() {
+    assert_snapshot!(visits(CROSSING_WITHIN, 5.), @"");
+    assert_snapshot!(visits(CROSSING_ON_LEAVING, 5.), @"");
+}
+
+/// A track about 2780 m north of the reference point that crosses the
+/// meridian eastwards between two fixes within 500 m of the end of a line
+/// that reaches 2.5 km to either side.
+const CROSSING_BEYOND_THE_END: &str = "\
+ALXVABC
+HFDTE160624
+B1000000001500N00000600WA0050000500
+B1000100001500N00000200WA0050000500
+B1000200001500N00000200EA0050000500
+B1000300001500N00000600EA0050000500
+";
+
+/// A track along the equator that crosses the meridian westwards between two
+/// fixes within 500 m of it.
+const BACKWARD_CROSSING: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000000N00000600EA0050000500
+B1000100000000N00000200EA0050000500
+B1000200000000N00000200WA0050000500
+B1000300000000N00000600WA0050000500
+";
+
+#[test]
+fn a_crossing_beyond_the_end_or_backward_leaves_a_buffer_visit() {
+    assert_snapshot!(visits(CROSSING_BEYOND_THE_END, 2.5), @"10:00:10-10:00:20  0.464 km");
+    assert_snapshot!(visits(BACKWARD_CROSSING, 5.), @"10:00:10-10:00:20  0.371 km");
 }

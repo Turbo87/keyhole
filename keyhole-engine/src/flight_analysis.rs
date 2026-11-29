@@ -19,7 +19,7 @@ mod flight_detection;
 mod line_crossings;
 mod zone_visits;
 
-pub use line_crossings::{LineCrossing, line_crossings};
+pub use line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
 pub use zone_visits::{
     PlacedZone, ToleranceVisit, ZoneCrossing, ZoneEvent, ZoneVisit, zone_visits,
 };
