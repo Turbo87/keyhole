@@ -47,6 +47,14 @@ impl<'a> ZoneEvent<'a> {
             Self::ToleranceVisit(_) => None,
         }
     }
+
+    /// The tolerance visit, or `None` for a visit.
+    pub fn tolerance_visit(&self) -> Option<&ToleranceVisit<'a>> {
+        match self {
+            Self::ToleranceVisit(visit) => Some(visit),
+            Self::Visit(_) => None,
+        }
+    }
 }
 
 /// A stretch of the track inside the zone, from where it enters to where it

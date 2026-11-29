@@ -46,6 +46,8 @@ pub enum StartLineToleranceRule {
 pub struct TurnpointTolerance {
     /// In km.
     pub distance: f64,
+    /// The penalty points of a turnpoint credited within the tolerance.
+    pub penalty: u32,
     pub reference: TurnpointToleranceReference,
 }
 
@@ -147,12 +149,15 @@ pub enum TurnpointReach {
     /// Only the track segment between two valid fixes outside the zone
     /// reaches it.
     SegmentOnly,
+    /// The track comes within the turnpoint tolerance without reaching it.
+    Tolerance(ToleranceBreach),
 }
 
-/// A start credited within the start line tolerance.
+/// A start or turnpoint credited within its tolerance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToleranceBreach {
-    /// How far the start lies from the start line, in km.
+    /// How far the credited point lies from the start line or the zone, in
+    /// km.
     pub distance: f64,
     pub penalty: u32,
 }
@@ -254,8 +259,10 @@ fn finish_events<'a>(
 /// turnpoint in order and then the finish.
 ///
 /// A turnpoint is credited at the first zone entry after the previous credit,
-/// or at the previous credit when the track is already inside. The finish is
-/// the first finish event at or after the last turnpoint credit.
+/// or at the previous credit when the track is already inside. Without such
+/// a visit, it is credited with a penalty at the nearest point of the first
+/// tolerance visit after the previous credit. The finish is the first finish
+/// event at or after the last turnpoint credit.
 ///
 /// # Panics
 ///
@@ -272,7 +279,8 @@ pub fn task_solution(
     let mut turnpoints = Vec::new();
     for (turnpoint, turnpoint_events) in iter::zip(&task.turnpoints, &events.turnpoints) {
         let zone = placed_turnpoint(task.earth_model, turnpoint);
-        let Some(credit) = turnpoint_credit(turnpoint_events, &zone, previous) else {
+        let tolerance = &options.turnpoint_tolerance;
+        let Some(credit) = turnpoint_credit(turnpoint_events, &zone, previous, tolerance) else {
             break;
         };
         previous = credit.time;
@@ -330,22 +338,43 @@ fn turnpoint_credit(
     events: &[ZoneEvent],
     zone: &PlacedZone,
     previous: Timestamp,
+    tolerance: &TurnpointTolerance,
 ) -> Option<TurnpointCredit> {
     let visits = events.iter().filter_map(ZoneEvent::visit);
     let mut visits =
         visits.filter(|visit| visit.exit.as_ref().is_none_or(|exit| exit.time >= previous));
-    let visit = visits.next()?;
-    let entry = visit.entry.as_ref();
-    let time = entry.map_or(previous, |entry| entry.time.max(previous));
-    let fix_inside = |record: &Record| {
-        let fix = record.fix().expect("an entry ends at a valid fix");
-        zone.contains(fix.position())
+    if let Some(visit) = visits.next() {
+        let entry = visit.entry.as_ref();
+        let time = entry.map_or(previous, |entry| entry.time.max(previous));
+        let fix_inside = |record: &Record| {
+            let fix = record.fix().expect("an entry ends at a valid fix");
+            zone.contains(fix.position())
+        };
+        let reach = match entry {
+            Some(entry) if !fix_inside(entry.fix_after) => TurnpointReach::SegmentOnly,
+            _ => TurnpointReach::Fix,
+        };
+        return Some(TurnpointCredit { time, reach });
+    }
+
+    let tolerance_visits = events.iter().filter_map(ZoneEvent::tolerance_visit);
+    let mut nearest = tolerance_visits.map(|visit| match tolerance.reference {
+        TurnpointToleranceReference::NearestFix => {
+            (visit.nearest_fix.time, visit.nearest_fix_distance)
+        }
+        TurnpointToleranceReference::NearestFixOrSegment => {
+            (visit.nearest_segment_time, visit.nearest_segment_distance)
+        }
+    });
+    let (time, distance) = nearest.find(|&(time, _)| time >= previous)?;
+    let breach = ToleranceBreach {
+        distance,
+        penalty: tolerance.penalty,
     };
-    let reach = match entry {
-        Some(entry) if !fix_inside(entry.fix_after) => TurnpointReach::SegmentOnly,
-        _ => TurnpointReach::Fix,
-    };
-    Some(TurnpointCredit { time, reach })
+    Some(TurnpointCredit {
+        time,
+        reach: TurnpointReach::Tolerance(breach),
+    })
 }
 
 fn assert_racing(task: &Task<f64>) {

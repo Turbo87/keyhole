@@ -32,6 +32,7 @@ fn options(rule: StartLineToleranceRule, reference: TurnpointToleranceReference)
         },
         turnpoint_tolerance: TurnpointTolerance {
             distance: 0.5,
+            penalty: 50,
             reference,
         },
     }
@@ -269,6 +270,7 @@ fn render_solution(solution: &TaskSolution) -> String {
         let reach = match &turnpoint.reach {
             TurnpointReach::Fix => String::new(),
             TurnpointReach::SegmentOnly => "  segment only".to_string(),
+            TurnpointReach::Tolerance(tolerance) => breach(tolerance),
         };
         rows.push(format!("turnpoint    {}{reach}", time(turnpoint.time)));
     }
@@ -339,6 +341,97 @@ fn credits_a_turnpoint_only_after_the_previous_one() {
     turnpoint    10:40:08.113
     finish       10:50:05.000
     achievement  33.358 km in 3000 s
+    ");
+}
+
+/// A track whose nearest fix misses the first cylinder by about 401 m and
+/// the second by about 601 m, before it crosses the finish line.
+const TOLERANCE_MISSES: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000006000N00000486EA0050000500
+B1020000012000N00000594EA0050000500
+B1030000017900N00000000EA0050000500
+B1030100018100N00000000EA0050000500
+";
+
+#[test]
+fn credits_a_turnpoint_missed_within_the_turnpoint_tolerance_with_a_penalty() {
+    let igc_file = parse(TOLERANCE_MISSES.as_bytes());
+    let task = two_turnpoint_task();
+    // The segment to the nearest fix comes about 3 m closer than the fix.
+    assert_snapshot!(solutions(&igc_file, &task, &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:09:56.024  0.398 km within tolerance, 50 points
+    achievement  0.000 km
+    ");
+    assert_snapshot!(solutions(&igc_file, &task, &buffer()), @"
+    start        10:00:05.000
+    turnpoint    10:10:00.000  0.401 km within tolerance, 50 points
+    achievement  0.000 km
+    ");
+}
+
+/// A track that passes the first cylinder about 241 m to the north between
+/// two fixes about 687 m from it, then visits the second and crosses the
+/// finish line.
+const SEGMENT_WITHIN_TOLERANCE: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000006400N00000500WA0050000500
+B1010100006400N00000500EA0050000500
+B1020000011000N00000000EA0050000500
+B1020100011900N00000000EA0050000500
+B1030000017900N00000000EA0050000500
+B1030100018100N00000000EA0050000500
+";
+
+#[test]
+fn only_the_nearest_fix_or_segment_reference_credits_a_segment_within_the_tolerance() {
+    let igc_file = parse(SEGMENT_WITHIN_TOLERANCE.as_bytes());
+    let task = two_turnpoint_task();
+    assert_snapshot!(solutions(&igc_file, &task, &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:10:05.000  0.241 km within tolerance, 50 points
+    turnpoint    10:20:08.113
+    finish       10:30:05.000
+    achievement  33.358 km in 1800 s
+    ");
+    assert_snapshot!(solutions(&igc_file, &task, &buffer()), @"
+    start        10:00:05.000
+    achievement  0.000 km
+    ");
+}
+
+/// A track that misses the first cylinder by about 401 m, then turns back
+/// and enters it before it visits the second and crosses the finish line.
+const TOLERANCE_MISS_THEN_VISIT: &str = "\
+ALXVABC
+HFDTE160624
+B1000000000100S00000000EA0050000500
+B1000100000100N00000000EA0050000500
+B1010000006000N00000486EA0050000500
+B1020000005000N00000000EA0050000500
+B1020100005900N00000000EA0050000500
+B1030000011000N00000000EA0050000500
+B1030100011900N00000000EA0050000500
+B1040000017900N00000000EA0050000500
+B1040100018100N00000000EA0050000500
+";
+
+#[test]
+fn a_later_visit_is_credited_instead_of_an_earlier_tolerance_visit() {
+    let igc_file = parse(TOLERANCE_MISS_THEN_VISIT.as_bytes());
+    assert_snapshot!(solutions(&igc_file, &two_turnpoint_task(), &lateral(0.5)), @"
+    start        10:00:05.000
+    turnpoint    10:20:08.113
+    turnpoint    10:30:08.113
+    finish       10:40:05.000
+    achievement  33.358 km in 2400 s
     ");
 }
 
