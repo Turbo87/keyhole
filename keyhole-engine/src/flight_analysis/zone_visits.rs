@@ -39,6 +39,16 @@ pub enum ZoneEvent<'a> {
     ToleranceVisit(ToleranceVisit<'a>),
 }
 
+impl<'a> ZoneEvent<'a> {
+    /// The visit, or `None` for a tolerance visit.
+    pub fn visit(&self) -> Option<&ZoneVisit<'a>> {
+        match self {
+            Self::Visit(visit) => Some(visit),
+            Self::ToleranceVisit(_) => None,
+        }
+    }
+}
+
 /// A stretch of the track inside the zone, from where it enters to where it
 /// leaves.
 #[derive(Debug)]

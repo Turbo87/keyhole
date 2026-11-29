@@ -593,10 +593,7 @@ fn check_point(
         ObservationZone::TwoArc { shape, .. } => {
             let zone = PlacedZone::new(earth_model, reference_point, point.direction, shape);
             let events = zone_visits(records, &zone, None);
-            let mut visits = events.into_iter().filter_map(|event| match event {
-                ZoneEvent::Visit(visit) => Some(visit),
-                ZoneEvent::ToleranceVisit(_) => None,
-            });
+            let mut visits = events.iter().filter_map(ZoneEvent::visit);
             if check == Check::Turnpoint {
                 let outcome = match visits.next() {
                     Some(_) => Outcome::Visited,
@@ -604,7 +601,7 @@ fn check_point(
                 };
                 return Ok((outcome, None));
             }
-            let entries = visits.filter_map(|visit| visit.entry);
+            let entries = visits.filter_map(|visit| visit.entry.as_ref());
             entries.map(|entry| entry.time).collect()
         }
     };
