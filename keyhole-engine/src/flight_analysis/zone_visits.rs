@@ -76,6 +76,9 @@ pub struct ToleranceVisit<'a> {
     pub nearest_fix_distance: f64,
     /// The two fixes of the track segment that comes closest to the zone.
     pub nearest_segment: [&'a Record; 2],
+    /// The unrounded instant at which that segment comes closest to the zone,
+    /// interpolated linearly in time between its fixes.
+    pub nearest_segment_time: Timestamp,
     /// The distance from that segment to the zone, in km.
     pub nearest_segment_distance: f64,
 }
@@ -173,9 +176,8 @@ impl<'a> TrackState<'a> {
 
         self.tolerance_visit = None;
         self.reached = true;
-        let gap = to.record.time.duration_since(from.record.time);
         let crossing = |t: f64| ZoneCrossing {
-            time: from.record.time + gap.mul_f64(t),
+            time: time_along(from.record, to.record, t),
             fix_before: from.record,
             fix_after: to.record,
         };
@@ -207,8 +209,9 @@ impl<'a> TrackState<'a> {
         let Some(tolerance) = self.tolerance else {
             return;
         };
-        let line = Segment::new(from_map.point, to_map.point);
-        let distance = zone.line_distance_from_outside(line);
+        let segment = Segment::new(from_map.point, to_map.point);
+        let (distance, t) = zone.nearest_segment_point(segment);
+        let time = time_along(from.record, to.record, t);
         if distance > tolerance {
             self.end_run();
             return;
@@ -223,6 +226,7 @@ impl<'a> TrackState<'a> {
             nearest_fix: from.record,
             nearest_fix_distance: zone.map_distance(from_map),
             nearest_segment: [from.record, to.record],
+            nearest_segment_time: time,
             nearest_segment_distance: distance,
         });
         tolerance_visit.last_fix = to.record;
@@ -233,6 +237,7 @@ impl<'a> TrackState<'a> {
         }
         if distance < tolerance_visit.nearest_segment_distance {
             tolerance_visit.nearest_segment = [from.record, to.record];
+            tolerance_visit.nearest_segment_time = time;
             tolerance_visit.nearest_segment_distance = distance;
         }
     }
@@ -256,6 +261,13 @@ impl<'a> TrackState<'a> {
         }
         self.events
     }
+}
+
+/// The instant a fraction `t` of the way along the track segment between two
+/// fixes, interpolated linearly in time.
+fn time_along(from: &Record, to: &Record, t: f64) -> Timestamp {
+    let gap = to.time.duration_since(from.time);
+    from.time + gap.mul_f64(t)
 }
 
 /// Where the track is relative to the zone while `zone_visits()` walks
@@ -335,7 +347,8 @@ impl PlacedZone {
         let from = self.map_position(from);
         let to = self.map_position(to);
         if self.line_intervals(&from, &to).is_empty() {
-            self.line_distance_from_outside(Segment::new(from.point, to.point))
+            let segment = Segment::new(from.point, to.point);
+            self.nearest_segment_point(segment).0
         } else {
             0.
         }
@@ -366,8 +379,12 @@ impl PlacedZone {
         if self.contains_map_position(position) {
             return 0.;
         }
-        let sectors = self.sectors.iter();
-        let distances = sectors.map(|s| s.boundary_distance(position.point));
+        self.boundary_distance(position.point)
+    }
+
+    /// The distance from a point outside the zone to its boundary.
+    fn boundary_distance(&self, point: Point) -> f64 {
+        let distances = self.sectors.iter().map(|s| s.boundary_distance(point));
         distances.fold(f64::INFINITY, f64::min)
     }
 
@@ -425,10 +442,35 @@ impl PlacedZone {
         intervals
     }
 
-    /// The distance from a line that does not reach the zone to the zone.
-    fn line_distance_from_outside(&self, line: Segment) -> f64 {
-        let distances = self.sectors.iter().map(|s| s.line_boundary_distance(line));
-        distances.fold(f64::INFINITY, f64::min)
+    /// The distance from a track segment that does not reach the zone to the
+    /// zone, and the fraction of the way along the segment where it comes
+    /// closest.
+    ///
+    /// Along the segment, the distance to an arc only has its smallest value
+    /// at one of a few places: an end of the segment, the point closest to the
+    /// reference point, a point on the circle, or where the segment passes an
+    /// edge direction and the nearest point of the arc switches between the
+    /// arc's middle and its ends. Near an end of an arc, the nearest point of
+    /// the segment to that end is a candidate too. The distance to a straight
+    /// edge is smallest at an end of the segment or at the nearest point of
+    /// the segment to an end of the edge, which is an end of an arc or the
+    /// reference point.
+    fn nearest_segment_point(&self, segment: Segment) -> (f64, f64) {
+        let mut fractions = vec![0., 1., segment.closest_fraction(Point::ORIGIN)];
+        for sector in &self.sectors {
+            for radius in sector.arc_radii() {
+                fractions.extend(segment.circle_crossings(radius).into_iter().flatten());
+                let ends = sector.arc_ends(radius);
+                fractions.extend(ends.map(|end| segment.closest_fraction(end)));
+            }
+            for edge in sector.edge_directions() {
+                fractions.extend(segment.line_through_centre_crossing(edge));
+            }
+        }
+        let fractions = fractions.into_iter().filter(|t| (0. ..=1.).contains(t));
+        let candidates = fractions.map(|t| (self.boundary_distance(segment.point_at(t)), t));
+        let nearest = candidates.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        nearest.expect("both ends of a segment are candidates")
     }
 
     /// The furthest any point of the zone lies from the reference point.
@@ -522,35 +564,6 @@ impl AnnularSector {
         // its ends.
         let ends = self.arc_ends(radius).map(|end| point.distance(end));
         ends.fold(f64::INFINITY, f64::min)
-    }
-
-    /// The distance from a line that does not reach the sector to its
-    /// boundary.
-    fn line_boundary_distance(self, line: Segment) -> f64 {
-        let radii = self.arc_radii();
-        let arcs = radii.map(|radius| self.line_arc_distance(line, radius));
-        let edges = self.edges().map(|edge| line.distance_to_segment(edge));
-        arcs.chain(edges).fold(f64::INFINITY, f64::min)
-    }
-
-    /// The distance from a line to the arc of the given radius.
-    ///
-    /// Along the line, the distance to the arc only has its smallest value
-    /// at one of a few places: an end of the line, the point closest to the
-    /// reference point, a point on the circle, or where the line passes an
-    /// edge direction and the nearest point of the arc switches between the
-    /// arc's middle and its ends. Near an end of the arc, the nearest point
-    /// of the line to that end is a candidate too.
-    fn line_arc_distance(self, line: Segment, radius: f64) -> f64 {
-        let mut fractions = vec![0., 1., line.closest_fraction(Point::ORIGIN)];
-        fractions.extend(line.circle_crossings(radius).into_iter().flatten());
-        for edge in self.edge_directions() {
-            fractions.extend(line.line_through_centre_crossing(edge));
-        }
-        let fractions = fractions.into_iter().filter(|t| (0. ..=1.).contains(t));
-        let along_line = fractions.map(|t| self.arc_distance(line.point_at(t), radius));
-        let ends = self.arc_ends(radius).map(|end| line.distance_to_point(end));
-        along_line.chain(ends).fold(f64::INFINITY, f64::min)
     }
 }
 

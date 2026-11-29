@@ -92,24 +92,6 @@ impl Segment {
         point.distance(self.point_at(self.closest_fraction(point)))
     }
 
-    /// The distance to another segment, which is zero when they cross.
-    pub fn distance_to_segment(self, other: Self) -> f64 {
-        let side =
-            |segment: Self, point: Point| (segment.to - segment.from).cross(point - segment.from);
-        let crosses_other = side(other, self.from) * side(other, self.to) < 0.;
-        let crossed_by_other = side(self, other.from) * side(self, other.to) < 0.;
-        if crosses_other && crossed_by_other {
-            return 0.;
-        }
-        let distances = [
-            other.distance_to_point(self.from),
-            other.distance_to_point(self.to),
-            self.distance_to_point(other.from),
-            self.distance_to_point(other.to),
-        ];
-        distances.into_iter().fold(f64::INFINITY, f64::min)
-    }
-
     /// The fractions where the infinite line through the segment crosses the
     /// circle of the given radius around the centre, which can lie outside
     /// [0, 1]. `None` when the line misses the circle.
