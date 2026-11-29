@@ -595,7 +595,7 @@ fn check_point(
             let events = zone_visits(records, &zone, None);
             let mut visits = events.into_iter().filter_map(|event| match event {
                 ZoneEvent::Visit(visit) => Some(visit),
-                ZoneEvent::NearMiss(_) => None,
+                ZoneEvent::ToleranceVisit(_) => None,
             });
             if check == Check::Turnpoint {
                 let outcome = match visits.next() {

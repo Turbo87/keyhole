@@ -24,7 +24,7 @@ Each IGC file is an excerpt of a real recording. It keeps the A, H and I records
 | `start-line-far-out.igc` | SoaringSpot `jenacup-2026-jena-schongleina-2026/18-meter/2026-07-26/67Q_RT` | 11:12:00 to 11:19:00 |
 | `starts-airborne.igc` | SoaringSpot `dm-zwickau-2024/standard/2024-06-11/46B_PB` | start to 12:02:00, 15:20:00 to end |
 | `take-off-after-short-stop.igc` | SoaringSpot `wgc2021-club-std-15m-montlucon-gueret-2021/standard/2021-08-13/18D_220` | start to 13:49:00, 14:53:00 to end |
-| `turnpoint-near-miss.igc` | SoaringSpot `wgc2021-club-std-15m-montlucon-gueret-2021/club/2021-08-11/18B_CH` | 15:01:00 to 15:05:00 |
+| `turnpoint-tolerance-visit.igc` | SoaringSpot `wgc2021-club-std-15m-montlucon-gueret-2021/club/2021-08-11/18B_CH` | 15:01:00 to 15:05:00 |
 | `two-wave-hovers.igc` | WeGlide flight `1254846` | start to 09:47:00, 11:40:30 to 11:50:00, 11:55:00 to 11:57:30, 12:55:30 to end |
 | `two-winch-launches.igc` | SoaringSpot `nationale-junioren-wedstrijd-2025-venlo-2025/open/2025-08-05/585_28` | start to 10:47:00, 10:51:00 to 10:55:00, 11:10:00 to 11:15:00, 15:16:00 to end |
 | `wave-hover.igc` | Tobias Bieniek's flight `537399` of 2025-03-31 | start to 11:25:00, 15:13:00 to 15:19:00, 18:01:00 to end |

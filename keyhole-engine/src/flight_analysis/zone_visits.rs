@@ -36,7 +36,7 @@ pub struct PlacedZone {
 #[derive(Debug)]
 pub enum ZoneEvent<'a> {
     Visit(ZoneVisit<'a>),
-    NearMiss(NearMiss<'a>),
+    ToleranceVisit(ToleranceVisit<'a>),
 }
 
 /// A stretch of the track inside the zone, from where it enters to where it
@@ -65,7 +65,7 @@ pub struct ZoneCrossing<'a> {
 /// A stretch of the track that comes within the tolerance of the zone
 /// without reaching it.
 #[derive(Debug)]
-pub struct NearMiss<'a> {
+pub struct ToleranceVisit<'a> {
     /// The first fix of the first line within the tolerance.
     pub first_fix: &'a Record,
     /// The last fix of the last line within the tolerance.
@@ -80,7 +80,7 @@ pub struct NearMiss<'a> {
     pub nearest_line_distance: f64,
 }
 
-/// The visits of a track to `zone`, and its near misses when a `tolerance`
+/// The visits of a track to `zone`, and its tolerance visits when a `tolerance`
 /// in km is given, in time order. Only valid fixes count, and the track runs
 /// straight between consecutive ones.
 pub fn zone_visits<'a>(
@@ -150,11 +150,11 @@ struct TrackState<'a> {
     tolerance: Option<f64>,
     events: Vec<ZoneEvent<'a>>,
     position: Position<'a>,
-    /// The near miss the track is in, or `None` when it is not within the
+    /// The tolerance visit the track is in, or `None` when it is not within the
     /// tolerance.
-    near_miss: Option<NearMiss<'a>>,
+    tolerance_visit: Option<ToleranceVisit<'a>>,
     /// Whether the current run of lines within the tolerance reaches the
-    /// zone, which makes it no near miss.
+    /// zone, which makes it no tolerance visit.
     reached: bool,
 }
 
@@ -171,7 +171,7 @@ impl<'a> TrackState<'a> {
             return;
         }
 
-        self.near_miss = None;
+        self.tolerance_visit = None;
         self.reached = true;
         let gap = to.record.time.duration_since(from.record.time);
         let crossing = |t: f64| ZoneCrossing {
@@ -194,8 +194,8 @@ impl<'a> TrackState<'a> {
     }
 
     /// Adds a line that does not reach the zone to the current run, which
-    /// starts a near miss unless the run reaches the zone, or ends the run
-    /// when the line is beyond the tolerance.
+    /// starts a tolerance visit unless the run reaches the zone, or ends the
+    /// run when the line is beyond the tolerance.
     fn add_line_outside(
         &mut self,
         zone: &PlacedZone,
@@ -217,7 +217,7 @@ impl<'a> TrackState<'a> {
             return;
         }
 
-        let near_miss = self.near_miss.get_or_insert_with(|| NearMiss {
+        let tolerance_visit = self.tolerance_visit.get_or_insert_with(|| ToleranceVisit {
             first_fix: from.record,
             last_fix: from.record,
             nearest_fix: from.record,
@@ -225,22 +225,22 @@ impl<'a> TrackState<'a> {
             nearest_line: [from.record, to.record],
             nearest_line_distance: distance,
         });
-        near_miss.last_fix = to.record;
+        tolerance_visit.last_fix = to.record;
         let to_distance = zone.map_distance(to_map);
-        if to_distance < near_miss.nearest_fix_distance {
-            near_miss.nearest_fix = to.record;
-            near_miss.nearest_fix_distance = to_distance;
+        if to_distance < tolerance_visit.nearest_fix_distance {
+            tolerance_visit.nearest_fix = to.record;
+            tolerance_visit.nearest_fix_distance = to_distance;
         }
-        if distance < near_miss.nearest_line_distance {
-            near_miss.nearest_line = [from.record, to.record];
-            near_miss.nearest_line_distance = distance;
+        if distance < tolerance_visit.nearest_line_distance {
+            tolerance_visit.nearest_line = [from.record, to.record];
+            tolerance_visit.nearest_line_distance = distance;
         }
     }
 
     fn end_run(&mut self) {
         self.reached = false;
-        if let Some(near_miss) = self.near_miss.take() {
-            self.events.push(ZoneEvent::NearMiss(near_miss));
+        if let Some(tolerance_visit) = self.tolerance_visit.take() {
+            self.events.push(ZoneEvent::ToleranceVisit(tolerance_visit));
         }
     }
 
