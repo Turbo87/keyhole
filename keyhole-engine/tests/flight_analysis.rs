@@ -755,6 +755,86 @@ fn decodes_extensions_of_an_i_record_after_the_task_declaration() {
 }
 
 #[test]
+fn reads_a_six_character_logger_serial() {
+    let analysis = analyze(format!("ANAV200951\nHFDTE160624\n{FIX}"));
+    assert_snapshot!(render(&analysis), @"
+    logger NAV 20095
+    date   2024-06-16
+    alt    Pressure
+    fix    10:00:00 A 51.37108 6.85390 100 110
+    ");
+}
+
+#[test]
+fn decodes_extensions_of_an_i_record_with_three_digit_byte_positions() {
+    let padding = "0".repeat(60);
+    let analysis = analyze(format!(
+        "ALXVABC\n\
+         HFDTE160624\n\
+         I033638FXA3998XYZ99101ENL\n\
+         B1000005122265N00651234EA0010000110012{padding}123\n"
+    ));
+    assert_snapshot!(render(&analysis), @"
+    unreadable I Malformed: 3
+    logger LXV ABC
+    date   2024-06-16
+    alt    Pressure
+    fix    10:00:00 A 51.37108 6.85390 100 110
+    ");
+}
+
+#[test]
+fn reads_satellite_constellation_records() {
+    let analysis = analyze(format!(
+        "ALXVABC\nHFDTE160624\nF100000040812\nF1000000408121\n{FIX}"
+    ));
+    assert_snapshot!(render(&analysis), @"
+    unreadable F Malformed: 4
+    logger LXV ABC
+    date   2024-06-16
+    alt    Pressure
+    fix    10:00:00 A 51.37108 6.85390 100 110
+    ");
+}
+
+#[test]
+fn reads_the_position_with_the_digits_of_lad_and_lod_extensions() {
+    let analysis = analyze(
+        "ALXVABC\n\
+         HFDTE160624\n\
+         I023637LAD3838LOD\n\
+         B1000005122265N00651234EA0010000110457\n",
+    );
+    let fixes = analysis
+        .igc_file
+        .records
+        .iter()
+        .filter_map(|record| record.fix());
+    let positions = fixes.map(|fix| {
+        let position = fix.position();
+        format!("{:.8} {:.8}\n", position.latitude, position.longitude)
+    });
+    assert_snapshot!(positions.collect::<String>(), @"51.37108333 6.85390000");
+}
+
+#[test]
+fn dates_fixes_with_the_fraction_of_a_second_of_a_tds_extension() {
+    let contents = "ALXVABC\n\
+                    HFDTE160624\n\
+                    I013636TDS\n\
+                    B1000005122265N00651234EA00100001100\n\
+                    B1000005122265N00651234EA00100001105\n\
+                    B1000015122265N00651234EA00100001100\n";
+    let resolved = resolve_times(contents, Date::constant(2024, 6, 16));
+    assert_snapshot!(render_dated(&resolved), @"
+    warning OutOfOrderFixes { lines: [5] }
+    date    2024-06-16
+    line 4  2024-06-16T10:00:00Z fix A
+    line 6  2024-06-16T10:00:01Z fix A
+    ");
+}
+
+#[test]
 fn dates_pilot_events_by_the_preceding_fix() {
     let analysis = analyze(
         "ALXVABC\n\
