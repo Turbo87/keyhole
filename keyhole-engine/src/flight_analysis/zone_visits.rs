@@ -14,8 +14,8 @@ use std::mem;
 
 use jiff::Timestamp;
 
-use super::Record;
 use super::flat_estimate::FlatEstimate;
+use super::{Fix, Record};
 use crate::flat::{Point, Segment};
 use crate::geodesy::{EarthModel, LngLat, normalize_bearing};
 use crate::task::TwoArcZone;

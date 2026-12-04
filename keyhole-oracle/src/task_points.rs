@@ -649,8 +649,5 @@ fn igc_files(directory: &Path) -> anyhow::Result<HashMap<String, PathBuf>> {
 fn read_igc_file(path: &Path) -> anyhow::Result<IgcFile> {
     let mut contents = Vec::new();
     GzDecoder::new(fs::File::open(path)?).read_to_end(&mut contents)?;
-    let (igc_file, _) = IgcFile::parse(Bytes::from(contents))?;
-    let date = igc_file.date;
-    let (igc_file, _) = igc_file.resolve_times(date)?;
-    Ok(igc_file)
+    Ok(IgcFile::parse(Bytes::from(contents))?.igc_file)
 }

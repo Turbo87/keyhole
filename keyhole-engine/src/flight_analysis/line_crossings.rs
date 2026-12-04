@@ -6,8 +6,8 @@ use std::ops::RangeInclusive;
 
 use jiff::Timestamp;
 
-use super::Record;
 use super::flat_estimate::FlatEstimate;
+use super::{Fix, Record};
 use crate::flat::Point;
 use crate::geodesy::{EarthModel, LngLat};
 
