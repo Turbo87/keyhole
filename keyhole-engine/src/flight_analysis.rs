@@ -63,6 +63,11 @@ pub enum ParseError {
     TimeOutOfRange,
 }
 
+/// Why a date override cannot move an IGC file to the chosen date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the date override moves a record outside the supported range of points in time")]
+pub struct DateOverrideOutOfRange;
+
 /// One `B` or `E` record.
 #[derive(Debug)]
 pub struct Record {
@@ -232,6 +237,23 @@ impl IgcFile {
             line_errors,
             out_of_order_fixes,
         })
+    }
+
+    /// Moves the recorded date and every record by whole days, for a date
+    /// override that a scorer sets.
+    pub fn shift_days(mut self, days: i32) -> Result<IgcFile, DateOverrideOutOfRange> {
+        let shift = SignedDuration::from_hours(i64::from(days) * 24);
+        self.date = self
+            .date
+            .checked_add(shift)
+            .map_err(|_| DateOverrideOutOfRange)?;
+        for record in &mut self.records {
+            record.time = record
+                .time
+                .checked_add(shift)
+                .map_err(|_| DateOverrideOutOfRange)?;
+        }
+        Ok(self)
     }
 
     /// Which recorded altitude the flights are detected with, GNSS when every

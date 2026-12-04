@@ -225,12 +225,17 @@ fn time(date: Date, time: Timestamp) -> String {
     }
 }
 
-/// Renders the line errors, the dropped fixes, the recorded date and each
-/// record with its line number and point in time.
+/// Renders the line errors, the dropped fixes and the records.
 fn render_dated(parsed: &Parsed) -> String {
     let mut out = render_line_errors(&parsed.line_errors);
     write_out_of_order_fixes(&mut out, &parsed.out_of_order_fixes);
-    let igc_file = &parsed.igc_file;
+    out + &render_records(&parsed.igc_file)
+}
+
+/// Renders the recorded date and each record with its line number and point
+/// in time.
+fn render_records(igc_file: &IgcFile) -> String {
+    let mut out = String::new();
     writeln!(out, "date    {}", igc_file.date).unwrap();
     for record in &igc_file.records {
         let kind = match &record.kind {
@@ -530,6 +535,41 @@ fn reports_a_time_past_the_end_of_the_day_as_unreadable() {
     fix    23:59:59 A 51.37108 6.85390 100 110
     fix    00:00:01 +1d A 51.37108 6.85390 100 110
     ");
+}
+
+#[test]
+fn dates_the_records_on_a_date_override() {
+    let contents = "ALXVABC\n\
+                    HFDTE160624\n\
+                    B2359595122265N00651234EA0010000110\n\
+                    E000000PEV\n\
+                    B0000015122265N00651234EA0010000110\n";
+    let igc_file = parse(contents).igc_file.shift_days(15).unwrap();
+    assert_snapshot!(render_records(&igc_file), @"
+    date    2024-07-01
+    line 3  2024-07-01T23:59:59Z fix A
+    line 4  2024-07-02T00:00:00Z event PEV
+    line 5  2024-07-02T00:00:01Z fix A
+    ");
+}
+
+#[test]
+fn moves_the_records_back_on_an_earlier_date_override() {
+    let igc_file = parse(format!("ALXVABC\nHFDTE160624\n{FIX}")).igc_file;
+    assert_snapshot!(render_records(&igc_file.shift_days(-16).unwrap()), @"
+    date    2024-05-31
+    line 3  2024-05-31T10:00:00Z fix A
+    ");
+}
+
+#[test]
+fn fails_to_date_records_outside_the_supported_range() {
+    let igc_file = || parse(format!("ALXVABC\nHFDTE160624\n{FIX}")).igc_file;
+    let to_last_date = Date::MAX.since(igc_file().date).unwrap().get_days();
+    assert!(igc_file().shift_days(to_last_date - 2).is_ok());
+    // The last date fits, but its records lie past the last point in time.
+    assert!(igc_file().shift_days(to_last_date).is_err());
+    assert!(igc_file().shift_days(i32::MIN).is_err());
 }
 
 #[test]
