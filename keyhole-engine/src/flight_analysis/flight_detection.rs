@@ -23,6 +23,8 @@ use std::ops::RangeInclusive;
 
 use jiff::{SignedDuration, Timestamp};
 
+use igcfile::BRecord;
+
 use super::{AltitudeSource, Fix, Flight, FlightBound, Record, ReferenceAltitude};
 
 /// How long after a fix the glider has to stand still for the fix to count
@@ -83,7 +85,7 @@ struct Recording<'a> {
 #[derive(Clone, Copy)]
 struct TimedFix<'a> {
     time: Timestamp,
-    fix: &'a Fix,
+    fix: &'a BRecord,
 }
 
 /// The fixes between two ground periods, or between one and an end of the
@@ -358,8 +360,9 @@ fn speed(from: TimedFix, to: TimedFix) -> f64 {
 }
 
 /// The great circle distance between two fixes, in m.
-fn distance(from: &Fix, to: &Fix) -> f64 {
+fn distance(from: &BRecord, to: &BRecord) -> f64 {
     const EARTH_RADIUS: f64 = 6_371_000.0;
+    let (from, to) = (from.position(), to.position());
     let (latitude_from, latitude_to) = (from.latitude.to_radians(), to.latitude.to_radians());
     let latitude = (latitude_to - latitude_from) / 2.0;
     let longitude = (to.longitude - from.longitude).to_radians() / 2.0;

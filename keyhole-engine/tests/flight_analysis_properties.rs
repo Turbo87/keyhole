@@ -5,12 +5,9 @@ use proptest::prelude::*;
 
 const HEADER: &str = "ALXVABC\nHFDTE160624\n";
 
-/// The times of the fixes of a file dated on its recorded date, or `None`
-/// if it fails to parse.
+/// The times of the fixes of a file, or `None` if it fails to parse.
 fn fix_times(contents: impl Into<Bytes>) -> Option<Vec<Timestamp>> {
-    let (igc_file, _) = IgcFile::parse(contents.into()).ok()?;
-    let recorded_date = igc_file.date;
-    let (igc_file, _) = igc_file.resolve_times(recorded_date).unwrap();
+    let igc_file = IgcFile::parse(contents.into()).ok()?.igc_file;
     let fixes = igc_file
         .records
         .iter()

@@ -6,9 +6,9 @@ use std::iter;
 
 use jiff::{Timestamp, Unit};
 
-use super::Record;
 use super::line_crossings::{BufferVisit, LineCrossing, buffer_visits, line_crossings};
 use super::zone_visits::{PlacedZone, ZoneCrossing, ZoneEvent, zone_visits};
+use super::{Fix, Record};
 use crate::day_scoring::Achievement;
 use crate::geodesy::{EarthModel, normalize_bearing};
 use crate::task::{ObservationZone, Task, TaskKind, TaskPoint};

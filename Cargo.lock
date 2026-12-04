@@ -248,11 +248,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "igc"
-version = "0.3.0"
+name = "igcfile"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edbf5f99fdf09455902436c6fb6150da421d97da6297d0305bd46c59ea7aa559"
+checksum = "f2e3d5efffe22a17aa93bdb7626d040b77d8617a77ec6eca117633e08661257d"
 dependencies = [
+ "bytes",
+ "jiff",
+ "memchr",
  "thiserror",
 ]
 
@@ -286,9 +289,9 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "jiff"
-version = "1.0.1"
+version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5d126d72eb017f10b302e73bdeca446bea405ee449af4d9e7866d6b082d83e"
+checksum = "c5e77cbfb9fff4798e283c2d69dff39fc2c45e7da017e5ce95b654e46ea41236"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -310,9 +313,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.0.1"
+version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0127e9bde3c6130d6169e7d8d68676e4be69c4bf7573c308b6f960a5089c428"
+checksum = "e9067a0b23e5be3147d56b2dcf652b18e6b1364caca93fb157653b6fbcab23a9"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -333,7 +336,7 @@ dependencies = [
  "approx",
  "bytes",
  "geographiclib-rs",
- "igc",
+ "igcfile",
  "insta",
  "jiff",
  "proptest",

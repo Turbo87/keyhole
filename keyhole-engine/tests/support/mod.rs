@@ -7,10 +7,9 @@ use keyhole_engine::geodesy::{EarthModel, LngLat};
 use keyhole_engine::task::{ObservationZone, Orientation, Task, TaskKind, TaskPoint};
 
 pub fn parse(contents: &'static [u8]) -> IgcFile {
-    let (igc_file, _) = IgcFile::parse(Bytes::from_static(contents)).unwrap();
-    let date = igc_file.date;
-    let (igc_file, _) = igc_file.resolve_times(date).unwrap();
-    igc_file
+    IgcFile::parse(Bytes::from_static(contents))
+        .unwrap()
+        .igc_file
 }
 
 /// A longitude and latitude in radians, as SeeYou's `task.json` gives them,
