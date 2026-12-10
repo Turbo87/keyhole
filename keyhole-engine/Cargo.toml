@@ -5,13 +5,13 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-bytes = "1.11.1"
-geographiclib-rs = { version = "0.2.7", default-features = false }
-igcfile = { version = "0.1.0", features = ["jiff"] }
-jiff = { version = "1.0.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
-thiserror = "2.0.21"
+bytes = "=1.12.2"
+geographiclib-rs = { version = "=0.2.7", default-features = false }
+igcfile = { version = "=0.1.0", features = ["jiff"] }
+jiff = { version = "=1.0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+thiserror = "=2.0.21"
 
 [dev-dependencies]
-approx = "0.7.0"
-insta = "1.49.0"
-proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+approx = "=0.7.0"
+insta = "=1.49.0"
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
