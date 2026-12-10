@@ -5,5 +5,5 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-csv = "1.4.0"
-serde = { version = "1.0.229", features = ["derive"] }
+csv = "=1.4.0"
+serde = { version = "=1.0.230", features = ["derive"] }
