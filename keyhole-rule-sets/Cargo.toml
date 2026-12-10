@@ -5,7 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-jiff = { version = "=1.0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { version = "=1.1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
 keyhole-engine = { path = "../keyhole-engine" }
 sha2 = "=0.11.3"
 
