@@ -15,7 +15,7 @@ keyhole-rule-sets = { path = "../keyhole-rule-sets" }
 rayon = "=1.12.0"
 regex = "=1.13.1"
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 toml = "=1.2.1+spec-1.1.0"
 
 [dev-dependencies]
