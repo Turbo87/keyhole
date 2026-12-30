@@ -8,7 +8,7 @@ publish = false
 anyhow = "=1.0.105"
 bytes = "=1.12.2"
 csv = "=1.4.0"
-flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "=1.2.0", default-features = false, features = ["zlib-rs"] }
 jiff = { version = "=1.1.0", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 keyhole-engine = { path = "../keyhole-engine" }
 keyhole-rule-sets = { path = "../keyhole-rule-sets" }
